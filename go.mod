@@ -1,6 +1,6 @@
 module github.com/blairham/kind-compose-provider
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/blairham/chaos-lab v0.0.0
