@@ -51,9 +51,8 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 
 - Go, gofumpt, golangci-lint v2 via the pre-commit hook (never by hand); SPDX header on every
   `.go` file. American English, no em dashes in prose.
-- chaos-lab is required at a pseudo-version of its `main` until it has a release; move it to a tag
-  (`go get github.com/blairham/chaos-lab@vX.Y.Z`) once one exists. Never reintroduce a local
-  `replace`: CI cannot resolve it.
+- chaos-lab is required at a released tag (`go get github.com/blairham/chaos-lab@vX.Y.Z`). Never
+  add a local `replace`: CI cannot resolve it.
 - The baseline's synced files (`.golangci.yml`, `.pre-commit-config.yaml`, `.gitleaks.toml`,
   `.yamllint.yml`, `.editorconfig`, `.github/renovate.json5`, `.github/CODEOWNERS`, the Scorecard and
   CodeQL workflows) are rendered by `blairham/.github`'s `make sync REPO=kind-compose-provider`;
