@@ -51,18 +51,18 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 
 - Go, gofumpt, golangci-lint v2 via the pre-commit hook (never by hand); SPDX header on every
   `.go` file. American English, no em dashes in prose.
-- chaos-lab is not published yet: `go.mod` replaces it with `../chaos-lab`. Drop the replace once
-  chaos-lab is on GitHub.
+- chaos-lab is required at a pseudo-version of its `main` until it has a release; move it to a tag
+  (`go get github.com/blairham/chaos-lab@vX.Y.Z`) once one exists. Never reintroduce a local
+  `replace`: CI cannot resolve it.
 - The baseline's synced files (`.golangci.yml`, `.pre-commit-config.yaml`, `.gitleaks.toml`,
   `.yamllint.yml`, `.editorconfig`, `.github/renovate.json5`, `.github/CODEOWNERS`, the Scorecard and
   CodeQL workflows) are rendered by `blairham/.github`'s `make sync REPO=kind-compose-provider`;
-  never hand-edit them. The repo is not in its `repos.yml` yet: add it there when the GitHub repo
-  is created, so the drift check covers it.
+  never hand-edit them. It is listed in `repos.yml` there, so the weekly drift check covers it.
 
 ## CI/CD
 
 - `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test on Ubuntu and macOS,
-  Fuzz); its checks report as `CI / <job>`. It cannot pass until the chaos-lab `replace` is gone.
+  Fuzz); its checks report as `CI / <job>`.
 - `pr-title.yml` requires a Conventional Commit title: it is the changelog entry and the bump.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
   pull request tags and calls `release.yml`, which runs `go-release.yml`: archives, a signed

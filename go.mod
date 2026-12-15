@@ -1,9 +1,9 @@
 module github.com/blairham/kind-compose-provider
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/blairham/chaos-lab v0.0.0
+	github.com/blairham/chaos-lab v0.0.0-20261215175141-528c7ea42f8f
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/hashicorp/cli v1.1.7
 	github.com/jessevdk/go-flags v1.6.1
@@ -147,6 +147,3 @@ require (
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
-
-// chaos-lab is not published yet: build against the sibling checkout.
-replace github.com/blairham/chaos-lab => ../chaos-lab
