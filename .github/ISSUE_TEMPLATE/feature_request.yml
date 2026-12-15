@@ -1,0 +1,23 @@
+name: Feature request
+description: Something kind-compose-provider should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like kind-compose-provider to do?
+      description: The problem first, then the change you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - environments (what Provision builds from compose files)
+        - a capability chaos-lab scenarios need
+        - Chaos Mesh
+        - provider options
+        - something else
+    validations:
+      required: true

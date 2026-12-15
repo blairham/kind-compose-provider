@@ -1,0 +1,106 @@
+version: 2
+
+# GoReleaser configuration for kind-compose-provider
+# See: https://goreleaser.com
+project_name: kind-compose-provider
+
+builds:
+  - id: kind-compose-provider
+    binary: kind-compose-provider
+    main: ./cmd/kind-compose-provider
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/blairham/kind-compose-provider/command.Version={{.Version}}
+
+archives:
+  - id: default
+    ids:
+      - kind-compose-provider
+    formats:
+      - tar.gz
+    # this name template makes the OS and Arch compatible with the results of uname.
+    name_template: >-
+      {{ .ProjectName }}_ {{- title .Os }}_ {{- if eq .Arch "amd64" }}x86_64 {{- else }}{{ .Arch }}{{ end }}
+
+
+# macOS signing + notarization, matching the other blairham tools. Gated on
+# isEnvSet, so releases still succeed unsigned while the secrets are absent.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids:
+        - kind-compose-provider
+      sign:
+        certificate: "{{.Env.MACOS_SIGN_P12}}"
+        password: "{{.Env.MACOS_SIGN_PASSWORD}}"
+      notarize:
+        issuer_id: "{{.Env.MACOS_NOTARY_ISSUER_ID}}"
+        key_id: "{{.Env.MACOS_NOTARY_KEY_ID}}"
+        key: "{{.Env.MACOS_NOTARY_KEY}}"
+        wait: true
+
+checksum:
+  name_template: 'checksums.txt'
+
+# Keyless cosign signatures from the release workflow's identity. Signing
+# checksums.txt covers every archive.
+# See SECURITY.md to verify.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# The notes are the tag's CHANGELOG.md section, passed by release.yml
+# (go-release.yml) with --release-notes, which replaces the generated commit
+# list. Do not set `changelog.disable`: it skips the stage that reads
+# --release-notes too.
+
+# A formula, not a cask: it builds from the source archive below
+# (`brew install -s`) and pours bottles made from the release's darwin and
+# linux binaries. homebrew_bottles comes from blairham/goreleaser
+# (goreleaser/goreleaser#7342), which release.yml selects with goreleaser-ref;
+# official GoReleaser rejects this key.
+homebrew_bottles:
+  - name: kind-compose-provider
+    ids:
+      - kind-compose-provider
+    repository:
+      owner: blairham
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/blairham/kind-compose-provider
+    description: chaos-lab provider that runs chaos scenarios against kind-compose environments
+    license: Apache-2.0
+    # A prerelease does not move the formula.
+    skip_upload: auto
+    test: |
+      system "#{bin}/kind-compose-provider", "version"
+
+# The tarball the formula's `url` points at, for building from source.
+source:
+  enabled: true
+
+release:
+  draft: false
+  replace_existing_draft: true
+  prerelease: auto
+  mode: replace
+  footer: |
+    **Full Changelog**: https://github.com/blairham/kind-compose-provider/compare/{{ .PreviousTag }}...{{ .Tag }}

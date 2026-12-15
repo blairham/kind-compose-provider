@@ -1,0 +1,54 @@
+name: Bug report
+description: Something kind-compose-provider got wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **If the provider changed a cluster, kube context
+        or kind-compose project a run did not name, that is a security issue**
+        -- report it privately through Security → Report a vulnerability, not
+        here.
+
+        Compose files and provider options can name hosts and paths. Paste only
+        what reproduces the problem, and redact anything private.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: "`kind-compose-provider version`, `chaos-lab version` and `kind-compose version`."
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - Provision or Teardown (kind-compose up / down)
+        - Attach (describe, components, readiness)
+        - Chaos Mesh install or upgrade
+        - provider options (-provider-opt)
+        - the chaos-mesh command
+        - Homebrew formula
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Operating system, architecture, container runtime and install method
+      description: e.g. macOS 15 arm64 / colima 0.9 / Homebrew; Ubuntu 24.04 amd64 / Docker 29 / go install
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The chaos-lab command you ran, the scenario, and a minimal compose file that shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: chaos-lab's output for the run. Redact anything private.
+      render: shell
