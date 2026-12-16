@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/blairham/kind-compose-provider/compare/v0.1.0...v0.2.0) (2026-12-16)
+
+
+### Added
+
+* **release:** host the homebrew bottles on GitHub Packages ([#15](https://github.com/blairham/kind-compose-provider/issues/15)) ([f29d85c](https://github.com/blairham/kind-compose-provider/commit/f29d85ceb3f99c8153d5d8a103ee3a2346816a43))
+
 ## [0.1.0](https://github.com/blairham/kind-compose-provider/compare/v0.0.0...v0.1.0) (2026-12-16)
 
 
