@@ -36,7 +36,9 @@ For each run it:
 Unknown keys, and per-service keys for services the project does not have, are errors.
 A scenario's own environment files take precedence over `config` and `file`, and so does an
 environment the scenario declares (its `RigSpec`), which the provider renders into a compose file for
-the run with chaos-lab's `sdk/go/rig`. The options still choose the target.
+the run with chaos-lab's `sdk/go/rig`. The options still choose the target. Rendering a declared environment needs
+chaos-lab v0.1.0 or later and kind-compose v0.3.2 or later, which accepts `-f` from a directory with
+no compose file of its own.
 
 ## Install
 
