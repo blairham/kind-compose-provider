@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0](https://github.com/blairham/kind-compose-provider/compare/v0.0.0...v0.1.0) (2026-12-16)
+
+
+### Added
+
+* render a scenario's declared environment instead of requiring compose files ([#12](https://github.com/blairham/kind-compose-provider/issues/12)) ([c9d75f2](https://github.com/blairham/kind-compose-provider/commit/c9d75f20fc96dce7cf548837e3196c7afcda19c8))
+
 ## 0.0.0 (2026-12-15)
 
 
