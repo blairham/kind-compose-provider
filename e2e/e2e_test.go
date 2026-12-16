@@ -143,6 +143,17 @@ func scenarios() []scenario {
 			},
 		},
 		disk,
+		{
+			// Declares its environment; the compose file in project-directory
+			// only supplies the target.
+			name: "DeclaredEnvironmentRecovery", verdict: "PASS",
+			evidence: []string{
+				"> rendered the scenario's declared environment: web, cache",
+				"> web serves the greeting its environment override set, $ intact",
+				"> web runs the 2 replicas the rig declared",
+				"> kill evidence: 2 restarted in place",
+			},
+		},
 	}
 }
 

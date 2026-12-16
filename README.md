@@ -34,7 +34,9 @@ For each run it:
 | `ready-path.<service>`, `http-port.<service>` | what chaos-lab's HTTP primitives use |
 
 Unknown keys, and per-service keys for services the project does not have, are errors.
-A scenario's own environment files take precedence over `config` and `file`.
+A scenario's own environment files take precedence over `config` and `file`, and so does an
+environment the scenario declares (its `RigSpec`), which the provider renders into a compose file for
+the run with chaos-lab's `sdk/go/rig`. The options still choose the target.
 
 ## Install
 
