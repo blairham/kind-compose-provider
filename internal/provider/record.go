@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/blairham/kind-compose-provider/internal/kc"
 )
@@ -30,6 +31,16 @@ func (p *Provider) recordPath(runID string) (string, error) {
 		return "", fmt.Errorf("run id %q: want lowercase letters, digits and dashes", runID)
 	}
 	return filepath.Join(p.StateDir, "runs", runID+".json"), nil
+}
+
+// composePath is where a run's rendered compose file lives: beside its record,
+// so Teardown can run kind-compose down with it, and removed with it.
+func (p *Provider) composePath(runID string) (string, error) {
+	path, err := p.recordPath(runID)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(path, ".json") + ".compose.yaml", nil
 }
 
 func (p *Provider) saveRecord(runID string, r record) error {
@@ -78,6 +89,13 @@ func (p *Provider) dropRecord(runID string) error {
 		return err
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	compose, err := p.composePath(runID)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(compose); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

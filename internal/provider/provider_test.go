@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -167,9 +168,9 @@ func TestProvisionRefusals(t *testing.T) {
 		code codes.Code
 	}{
 		{name: "no project", code: codes.InvalidArgument, want: "no compose project"},
-		{name: "RigSpec only", req: func(r *sdk.ProvisionRequest) {
+		{name: "a rig that cannot render", req: func(r *sdk.ProvisionRequest) {
 			r.Rig = &chaos.RigSpec{Components: []string{"api"}}
-		}, code: codes.Unimplemented, want: "RigSpec"},
+		}, code: codes.InvalidArgument, want: `component "api" has neither an image nor a build`},
 		{
 			name: "unknown option", opts: map[string]string{"project-dir": "/x"},
 			code: codes.InvalidArgument, want: `unknown provider option "project-dir"`,
@@ -258,5 +259,83 @@ func TestAttachDescribesWithoutUpOrInstall(t *testing.T) {
 	}
 	if _, err := p.Attach(context.Background(), nil); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("attach with no project: %v, want InvalidArgument", err)
+	}
+}
+
+// apiRig declares api and db, as description() describes them.
+func apiRig() *chaos.RigSpec {
+	return &chaos.RigSpec{
+		Components: []string{"api", "db"},
+		Knobs: map[string]string{
+			"api.build": "services/api", "api.http_port": "8080", "api.ready_path": "/healthz",
+			"db.image": "postgres:17", "db.ready_path": "/db-ready",
+		},
+		EnvOverrides: map[string]*chaos.EnvOverride{"api": {Env: map[string]string{"TOKEN": "s3cret"}}},
+	}
+}
+
+func provisionRig(p *Provider, rig *chaos.RigSpec, opts map[string]string, files ...string) (*sdk.Environment, error) {
+	return p.Provision(context.Background(), &sdk.ProvisionRequest{
+		RunId: "chaos-abc", WorkDir: "/work", Rig: rig, Options: opts, EnvironmentFiles: files,
+	}, &progress{})
+}
+
+// A scenario that declares its environment needs no compose file: the
+// provider renders one for the run, and the options still choose the target.
+func TestProvisionRendersADeclaredEnvironment(t *testing.T) {
+	p, f, _ := newTest(t, description("kind"))
+	env, err := provisionRig(p, apiRig(), map[string]string{"target": "ephemeral", "ready-path.db": "/mine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := f.projs[0]
+	want, _ := p.composePath("chaos-abc")
+	if !slices.Equal(up.Files, []string{want}) || up.Target != "ephemeral" || up.Name != "chaos-abc" {
+		t.Fatalf("up project = %+v, want the rendered %s on the chosen target", up, want)
+	}
+	b, err := os.ReadFile(want) //nolint:gosec // the test's own state dir
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "context: /work/services/api") || !strings.Contains(string(b), "s3cret") {
+		t.Errorf("rendered file lacks the resolved build context or the env override:\n%s", b)
+	}
+	if st, _ := os.Stat(want); st.Mode().Perm() != 0o600 {
+		t.Errorf("rendered file mode %v, want 0600: env overrides can be secrets", st.Mode().Perm())
+	}
+	api, db := env.GetComponents()["api"], env.GetComponents()["db"]
+	if api.GetHttpPort() != 8080 || api.GetReadyPath() != "/healthz" {
+		t.Errorf("api = %+v, want the port and ready path the rig declared", api)
+	}
+	if db.GetReadyPath() != "/mine" {
+		t.Errorf("db ready path = %q, want the option over the rig's", db.GetReadyPath())
+	}
+	if err := p.Teardown(context.Background(), &sdk.TeardownRequest{RunId: "chaos-abc"}, &progress{}); err != nil {
+		t.Fatal(err)
+	}
+	if f.calls[len(f.calls)-1] != "down" || !slices.Equal(f.projs[len(f.projs)-1].Files, []string{want}) {
+		t.Errorf("teardown: calls %v, project %+v; want down with the rendered file", f.calls, f.projs[len(f.projs)-1])
+	}
+	if _, err := os.Stat(want); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("rendered file still there after teardown: %v", err)
+	}
+}
+
+// A scenario's own environment files take precedence over its rig, and the
+// rig over -provider-opt files.
+func TestDeclarationPrecedence(t *testing.T) {
+	p, f, _ := newTest(t, description("kind"))
+	if _, err := provisionRig(p, apiRig(), map[string]string{"file": "/opt.yml"}, "/scenario.yml"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.projs[0].Files, []string{"/scenario.yml"}) {
+		t.Errorf("files = %v, want the scenario's own", f.projs[0].Files)
+	}
+	p2, f2, _ := newTest(t, description("kind"))
+	if _, err := provisionRig(p2, apiRig(), map[string]string{"file": "/opt.yml"}); err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := p2.composePath("chaos-abc"); !slices.Equal(f2.projs[0].Files, []string{want}) {
+		t.Errorf("files = %v, want the rendered rig over the option", f2.projs[0].Files)
 	}
 }

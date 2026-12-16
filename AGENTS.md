@@ -45,7 +45,12 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   (`$XDG_CACHE_HOME/kind-compose-provider/helm`), never the user's Helm config.
 - **Options are strict.** An unknown key, or a per-service key for a service the project does not
   have, is an error.
-- **RigSpec is not rendered yet**: a scenario that declares only a RigSpec gets Unimplemented.
+- **A declared environment is rendered, not written by hand.** A scenario's own environment files
+  win, then the environment it declares (its `RigSpec`), then the `config`/`file` options; the
+  options still choose the target. The `RigSpec` is rendered by chaos-lab's `sdk/go/rig` into
+  `runs/<run id>.compose.yaml` beside the run record (0600: environment overrides can be secrets),
+  passed to kind-compose with `-f`, and removed with the record at Teardown. Its `http_port` and
+  `ready_path` reach the descriptor unless the options set them.
 
 ## Conventions
 

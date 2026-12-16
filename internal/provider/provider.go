@@ -15,9 +15,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
 	sdk "github.com/blairham/chaos-lab/sdk/go/provider"
+	"github.com/blairham/chaos-lab/sdk/go/rig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -124,15 +126,21 @@ func (p *Provider) Provision(
 		)
 	}
 	proj := kc.Project{Name: req.GetRunId(), Dir: o.projectDir, Config: o.config, Files: o.files, Target: o.target}
-	if files := req.GetEnvironmentFiles(); len(files) > 0 {
-		proj.Files = files // the scenario's own files take precedence
+	// The scenario's own declaration takes precedence over the options: its
+	// environment files, else the environment it declares, rendered here. The
+	// options still choose the target.
+	switch {
+	case len(req.GetEnvironmentFiles()) > 0:
+		proj.Files = req.GetEnvironmentFiles()
+	case len(req.GetRig().GetComponents()) > 0:
+		file, rerr := p.renderRig(req.GetRunId(), req.GetRig(), base, &o)
+		if rerr != nil {
+			return nil, rerr
+		}
+		proj.Files = []string{file}
+		pr.Step("rendered the scenario's declared environment: " + strings.Join(req.GetRig().GetComponents(), ", "))
 	}
 	if len(proj.Files) == 0 && proj.Dir == "" && proj.Config == "" {
-		if len(req.GetRig().GetComponents()) > 0 {
-			return nil, status.Error(codes.Unimplemented,
-				"this scenario declares a RigSpec, which kind-compose-provider cannot render yet; "+
-					"give it compose files with -provider-opt project-directory=, config= or file=")
-		}
 		return nil, status.Errorf(
 			codes.InvalidArgument,
 			"no compose project: set -provider-opt %s=<dir with kind-compose.yml>, %s= or %s=",
@@ -161,6 +169,37 @@ func (p *Provider) Provision(
 		return nil, err
 	}
 	return descriptor(d, o), nil
+}
+
+// renderRig renders the environment a scenario declares into the run's compose
+// file, beside its record, and fills in the HTTP port and ready path the
+// scenario declared for any component the options did not set. Relative paths
+// in it resolve against the run's working directory.
+func (p *Provider) renderRig(runID string, spec *chaos.RigSpec, base string, o *options) (string, error) {
+	proj, err := rig.Compose(spec, rig.Options{BaseDir: base})
+	if err != nil {
+		return "", status.Error(codes.InvalidArgument, err.Error())
+	}
+	for name, c := range proj.Components {
+		if _, set := o.readyPath[name]; !set && c.ReadyPath != "" {
+			o.readyPath[name] = c.ReadyPath
+		}
+		if _, set := o.httpPort[name]; !set && c.HTTPPort != 0 {
+			o.httpPort[name] = c.HTTPPort
+		}
+	}
+	path, err := p.composePath(runID)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	// 0600: environment overrides can carry secrets.
+	if err := os.WriteFile(path, proj.YAML, 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // chaosMesh makes sure Chaos Mesh runs on a kind cluster. It never touches a
