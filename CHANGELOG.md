@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/blairham/kind-compose-provider/compare/v0.2.0...v0.3.0) (2026-12-17)
+
+
+### Added
+
+* install Prometheus on kind, and require chaos-lab v0.3.0 ([#20](https://github.com/blairham/kind-compose-provider/issues/20)) ([93338fa](https://github.com/blairham/kind-compose-provider/commit/93338facbb17f8ea9a3550729d591fed4bfdec97))
+
 ## [0.2.0](https://github.com/blairham/kind-compose-provider/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
