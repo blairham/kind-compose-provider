@@ -20,8 +20,8 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
-	"github.com/blairham/kind-compose-provider/internal/services"
 	"github.com/blairham/kind-compose-provider/internal/vcluster"
+	"github.com/blairham/kind-compose-provider/pkg/services"
 )
 
 // EKS Pod Identity for a run's pods. The services config's podIdentity:

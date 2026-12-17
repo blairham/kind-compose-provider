@@ -23,14 +23,17 @@ import (
 	"helm.sh/helm/v4/pkg/kube"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/blairham/kind-compose-provider/pkg/prometheus"
 )
 
 // PrometheusEndpoint is the installed Prometheus, as chaos-lab names an endpoint.
-const PrometheusEndpoint = "monitoring/prometheus:web"
+const PrometheusEndpoint = prometheus.Endpoint
+
+// owner is the provider, as the shared Prometheus manifest is labeled.
+const owner = "kind-compose-provider"
 
 var (
-	//go:embed prometheus.yaml
-	prometheusYAML []byte
 	//go:embed metrics-server.yaml
 	metricsServerYAML []byte
 	//go:embed prometheus-relay.yaml
@@ -48,7 +51,7 @@ type Addon struct {
 
 // The add-ons.
 var (
-	Prometheus    = Addon{Name: "Prometheus", manifest: prometheusYAML, ready: scraped}
+	Prometheus    = Addon{Name: "Prometheus", manifest: prometheus.Manifest(owner), ready: scraped}
 	MetricsServer = Addon{Name: "metrics-server", manifest: metricsServerYAML}
 )
 

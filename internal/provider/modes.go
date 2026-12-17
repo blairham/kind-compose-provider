@@ -20,7 +20,7 @@ import (
 
 	"github.com/blairham/kind-compose-provider/internal/kc"
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
-	"github.com/blairham/kind-compose-provider/internal/services"
+	"github.com/blairham/kind-compose-provider/pkg/services"
 )
 
 // The local and remote modes. chaos-lab says only how to run; with the

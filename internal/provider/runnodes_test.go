@@ -16,7 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
+	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
 )
 
 func pod(ns, name, node string, edit ...func(*corev1.Pod)) *corev1.Pod {

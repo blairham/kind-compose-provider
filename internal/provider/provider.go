@@ -30,9 +30,9 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/blairham/kind-compose-provider/internal/addons"
-	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kc"
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
+	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
 )
 
 // Name is the provider's name: chaos-lab runs it as `-provider kind-compose`.
@@ -50,9 +50,7 @@ type Provider struct {
 	// KindCompose makes the runner for a binary; nil runs the real CLI.
 	KindCompose func(bin string) KindCompose
 	// EnsureChaosMesh installs Chaos Mesh; nil uses Helm's Go SDK.
-	EnsureChaosMesh func(
-		ctx context.Context, c chaosmesh.Cluster, version, cacheDir string, d chaosmesh.Daemon,
-	) (chaosmesh.Result, error)
+	EnsureChaosMesh func(ctx context.Context, c chaosmesh.Cluster, o chaosmesh.Options) (chaosmesh.Result, error)
 	// ApplyAddon applies Prometheus or metrics-server; nil applies for real.
 	ApplyAddon func(ctx context.Context, c addons.Cluster, a addons.Addon) error
 	// KindAWS makes the runner for a kind-aws binary; nil runs the real CLI.
@@ -112,10 +110,11 @@ func (p *Provider) kc(bin string) KindCompose {
 func (p *Provider) ensure(
 	ctx context.Context, c chaosmesh.Cluster, version string, d chaosmesh.Daemon,
 ) (chaosmesh.Result, error) {
+	o := chaosmesh.Options{Version: version, CacheDir: filepath.Join(p.CacheDir, "helm"), Daemon: d}
 	if p.EnsureChaosMesh != nil {
-		return p.EnsureChaosMesh(ctx, c, version, filepath.Join(p.CacheDir, "helm"), d)
+		return p.EnsureChaosMesh(ctx, c, o)
 	}
-	return chaosmesh.Ensure(ctx, c, version, filepath.Join(p.CacheDir, "helm"), d)
+	return chaosmesh.Ensure(ctx, c, o)
 }
 
 // Info implements provider.Provider. chaos-mesh and container-usage are

@@ -14,6 +14,8 @@
 // the Service CoreDNS rewrites it to, and its CA Secret holds the CA its
 // certificates chain to. Reading the names from the instance, rather than
 // re-deriving them, keeps kind-aws the only place its naming rules live.
+//
+// It is shared with k3s-provider, so a fix reaches both providers at once.
 package services
 
 import (
@@ -53,6 +55,23 @@ const (
 type Config struct {
 	ElastiCache []ElastiCache `json:"elasticache,omitempty"`
 	MSK         []MSK         `json:"msk,omitempty"`
+	// S3 and PodIdentity are only looked at to say they are not installed:
+	// they are parts of a kind-aws cluster, not of its services layer.
+	S3          any   `json:"s3,omitempty"`
+	PodIdentity []any `json:"podIdentity,omitempty"`
+}
+
+// NotInstalled names the sections of c that `kind-aws services install`
+// leaves out.
+func (c *Config) NotInstalled() []string {
+	var out []string
+	if c.S3 != nil {
+		out = append(out, "s3")
+	}
+	if len(c.PodIdentity) > 0 {
+		out = append(out, "podIdentity")
+	}
+	return out
 }
 
 // ElastiCache is one replication group.

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/provider"
+	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
 )
 
 // ChaosMeshCommand installs the provider's pinned Chaos Mesh on a kind
@@ -83,7 +83,7 @@ func (c *ChaosMeshCommand) Run(args []string) int {
 	}
 	c.UI.Info(fmt.Sprintf("Installing Chaos Mesh on %s ...", opts.Context))
 	res, err := chaosmesh.Ensure(ctx(), chaosmesh.Cluster{Kubeconfig: opts.Kubeconfig, Context: opts.Context},
-		opts.ChartVersion, filepath.Join(p.CacheDir, "helm"), chaosmesh.DaemonEverywhere)
+		chaosmesh.Options{Version: opts.ChartVersion, CacheDir: filepath.Join(p.CacheDir, "helm")})
 	if err != nil {
 		c.UI.Error(err.Error())
 		return 1

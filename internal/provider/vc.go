@@ -17,9 +17,9 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/blairham/kind-compose-provider/internal/addons"
-	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
 	"github.com/blairham/kind-compose-provider/internal/vcluster"
+	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
 )
 
 // VCluster stands a run's vcluster up and down; the Helm SDK satisfies it
