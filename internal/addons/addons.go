@@ -53,12 +53,12 @@ var (
 )
 
 // PrometheusRelay is the relay a vcluster reaches its host's Prometheus
-// through, at the host Service's port. Ready is scraped, as for Prometheus:
-// the relay answering is not the host's Prometheus holding samples.
-func PrometheusRelay(port string) Addon {
+// through, at target (host:port). Ready is scraped, as for Prometheus: the
+// relay answering is not the host's Prometheus holding samples.
+func PrometheusRelay(target string) Addon {
 	return Addon{
 		Name:     "Prometheus relay",
-		manifest: bytes.ReplaceAll(prometheusRelayYAML, []byte("@PORT@"), []byte(port)),
+		manifest: bytes.ReplaceAll(prometheusRelayYAML, []byte("@TARGET@"), []byte(target)),
 		ready:    scraped,
 	}
 }

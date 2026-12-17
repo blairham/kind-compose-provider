@@ -21,14 +21,25 @@ import (
 
 // Description is `kind-compose describe`'s JSON.
 type Description struct {
-	Project    string    `json:"project"`
-	Target     string    `json:"target"`
-	TargetType string    `json:"targetType"`
-	Cluster    string    `json:"cluster"`
-	Kubeconfig string    `json:"kubeconfig"`
-	Context    string    `json:"context"`
-	Namespace  string    `json:"namespace"`
-	Services   []Service `json:"services"`
+	Project    string `json:"project"`
+	Target     string `json:"target"`
+	TargetType string `json:"targetType"`
+	Cluster    string `json:"cluster"`
+	Kubeconfig string `json:"kubeconfig"`
+	Context    string `json:"context"`
+	Namespace  string `json:"namespace"`
+	// Host is the real cluster under a vcluster (kind-compose's
+	// isolation: vcluster); nil otherwise. Kubeconfig and Context are then
+	// the vcluster's.
+	Host     *Host     `json:"host,omitempty"`
+	Services []Service `json:"services"`
+}
+
+// Host is the cluster a vcluster runs in.
+type Host struct {
+	Kubeconfig string `json:"kubeconfig"`
+	Context    string `json:"context"`
+	Namespace  string `json:"namespace"`
 }
 
 // TargetTypeKind is a kind cluster kind-compose manages; anything else is an

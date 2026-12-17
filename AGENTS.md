@@ -57,6 +57,10 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   and is the only way on a `context:` target. metrics-server (pinned v0.9.1, plus
   `--kubelet-insecure-tls` for kind's self-signed kubelets) is opt-in: chaos-lab does not read it.
   Same rules as Chaos Mesh: only on kind, applied without forcing, never removed.
+  **Under a vcluster** (`describe` reports `host`), both go on the host cluster, because they read
+  the kubelets and a vcluster's stand-in kubelets refuse; a relay Deployment inside the vcluster
+  (`addons.PrometheusRelay`, the modes' relay, dialing the host Service's ClusterIP, which routes because synced pods
+  are host pods) keeps the endpoint `monitoring/prometheus:web`. Chaos Mesh stays inside the vcluster.
 - **Options are strict.** An unknown key, or a per-service key for a service the project does not
   have, is an error.
 - **A declared environment is rendered, not written by hand.** A scenario's own environment files

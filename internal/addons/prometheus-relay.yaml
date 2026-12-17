@@ -1,5 +1,8 @@
-# Inside a run's vcluster: monitoring/prometheus relays to the host's
-# Prometheus, which the vcluster copies in as monitoring/prometheus-host.
+# Inside a vcluster: monitoring/prometheus relays to the host's Prometheus at
+# @TARGET@: a run's vcluster copies the host Service in as
+# monitoring/prometheus-host, and under kind-compose's isolation: vcluster it
+# is the host Service's ClusterIP, which routes because synced pods are host
+# pods.
 # The vcluster's API cannot proxy or port-forward to a copied host Service,
 # which has no pod of its own; it can to this one's, so the environment's
 # Prometheus endpoint is monitoring/prometheus:web, as on kind. The pattern is
@@ -24,7 +27,7 @@ spec:
       containers:
         - name: relay
           image: alpine/socat:1.8.0.3
-          args: ["TCP-LISTEN:9090,fork,reuseaddr", "TCP:prometheus-host.monitoring.svc:@PORT@"]
+          args: ["TCP-LISTEN:9090,fork,reuseaddr", "TCP:@TARGET@"]
           ports: [{name: http, containerPort: 9090}]
           readinessProbe: {tcpSocket: {port: http}, periodSeconds: 2}
           resources:

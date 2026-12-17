@@ -16,10 +16,15 @@ import (
 	sdk "github.com/blairham/chaos-lab/sdk/go/provider"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/blairham/kind-compose-provider/internal/addons"
 	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kc"
+	"github.com/blairham/kind-compose-provider/internal/kindaws"
 )
 
 // fakeKC records what the provider asked kind-compose to do.
@@ -217,6 +222,40 @@ func TestProvisionAddsPrometheusOnKind(t *testing.T) {
 				t.Errorf("prometheus endpoint %q, want %q", got, c.endpoint)
 			}
 		})
+	}
+}
+
+// Under a vcluster, what reads the kubelets goes on the real cluster, and a
+// relay inside the vcluster is what chaos-lab is pointed at.
+func TestProvisionPutsPrometheusOnTheHostUnderAVCluster(t *testing.T) {
+	d := description("kind")
+	d.Context = "vcluster-chaos-abc"
+	d.Host = &kc.Host{Kubeconfig: "/state/kubeconfig", Context: "kind-shared", Namespace: "chaos-abc"}
+	p, _, installs, applied := newTestAddons(t, d)
+	var askedIP string
+	p.Kube = func(c kindaws.Cluster) (kubernetes.Interface, error) {
+		askedIP = c.Context
+		return fake.NewClientset(&corev1.Service{
+			ObjectMeta: metav1.ObjectMeta{Name: "prometheus", Namespace: "monitoring"},
+			Spec:       corev1.ServiceSpec{ClusterIP: "10.96.0.7"},
+		}), nil
+	}
+	env, _, err := provision(p, map[string]string{"project-directory": "/env", "metrics-server": "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Prometheus on kind-shared", "Prometheus relay on vcluster-chaos-abc", "metrics-server on kind-shared",
+	}
+	if !slices.Equal(*applied, want) || askedIP != "kind-shared" {
+		t.Errorf("applied %v (ClusterIP asked of %q), want %v", *applied, askedIP, want)
+	}
+	if got := env.GetEndpoints()["prometheus"]; got != "monitoring/prometheus:web" ||
+		env.GetKubeContext() != "vcluster-chaos-abc" {
+		t.Errorf("endpoint %q on %q, want the relay in the vcluster", got, env.GetKubeContext())
+	}
+	if len(*installs) != 1 || (*installs)[0].Context != "vcluster-chaos-abc" {
+		t.Errorf("chaos-mesh installs %+v, want one inside the vcluster", *installs)
 	}
 }
 

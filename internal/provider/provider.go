@@ -12,6 +12,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,6 +24,7 @@ import (
 	"github.com/blairham/chaos-lab/sdk/go/rig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -327,22 +329,57 @@ func (p *Provider) addons(ctx context.Context, d *kc.Description, o options, pr 
 	if apply == nil {
 		apply = addons.Apply
 	}
-	c := addons.Cluster{Kubeconfig: d.Kubeconfig, Context: d.Context}
+	// Both read the kubelets, so under kind-compose's isolation: vcluster
+	// they go on the real cluster: the vcluster's stand-in kubelets refuse.
+	env := addons.Cluster{Kubeconfig: d.Kubeconfig, Context: d.Context}
+	host := env
+	if d.Host != nil {
+		host = addons.Cluster{Kubeconfig: d.Host.Kubeconfig, Context: d.Host.Context}
+	}
 	endpoint := o.promEndpoint
 	if installProm {
-		if err := apply(ctx, c, addons.Prometheus); err != nil {
+		if err := apply(ctx, host, addons.Prometheus); err != nil {
 			return "", err
 		}
-		pr.Step("Prometheus on " + d.Context + ": " + addons.PrometheusEndpoint)
+		pr.Step("Prometheus on " + host.Context + ": " + addons.PrometheusEndpoint)
+		if d.Host != nil {
+			if err := p.relayToHost(ctx, host, env, apply); err != nil {
+				return "", err
+			}
+			pr.Step("Prometheus relay in " + env.Context + ": " + addons.PrometheusEndpoint)
+		}
 		endpoint = addons.PrometheusEndpoint
 	}
 	if o.metricsSrv {
-		if err := apply(ctx, c, addons.MetricsServer); err != nil {
+		if err := apply(ctx, host, addons.MetricsServer); err != nil {
 			return "", err
 		}
-		pr.Step("metrics-server on " + d.Context)
+		pr.Step("metrics-server on " + host.Context)
 	}
 	return endpoint, nil
+}
+
+// relayToHost puts monitoring/prometheus:web inside kind-compose's vcluster
+// in front of the host's Prometheus, at the host Service's ClusterIP: that
+// vcluster does not copy host Services in, and its pods are host pods, so
+// the address routes.
+func (p *Provider) relayToHost(
+	ctx context.Context, host, env addons.Cluster,
+	apply func(context.Context, addons.Cluster, addons.Addon) error,
+) error {
+	cs, err := p.kube(kindaws.Cluster(host))
+	if err != nil {
+		return err
+	}
+	svc, err := cs.CoreV1().Services("monitoring").Get(ctx, "prometheus", metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("the Prometheus Service on %s: %w", host.Context, err)
+	}
+	ip := svc.Spec.ClusterIP
+	if ip == "" || ip == corev1.ClusterIPNone {
+		return fmt.Errorf("the Prometheus Service on %s has no ClusterIP", host.Context)
+	}
+	return apply(ctx, env, addons.PrometheusRelay(net.JoinHostPort(ip, "80")))
 }
 
 // Attach implements provider.Provider: describe a project that is already
