@@ -133,8 +133,9 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 
 - `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test on Ubuntu and macOS,
   Fuzz); its checks report as `CI / <job>`.
-- `e2e.yml` runs `make e2e` on an amd64 runner for every pull request, every push to `main` and
-  weekly, with the chaos-lab version `go.mod` requires and pinned kind and kind-compose releases
+- `e2e.yml` runs `make e2e SCENARIO=<name>` on an amd64 runner, one job per scenario, for every pull
+  request, every push to `main` and weekly; `Scenarios on kind (amd64)` passes only when they all did
+  and is the check `main` requires. It runs with the chaos-lab version `go.mod` requires and pinned kind and kind-compose releases
   (bump those two in the workflow by hand). It fails if the test skipped.
 - `pr-title.yml` requires a Conventional Commit title: it is the changelog entry and the bump.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`

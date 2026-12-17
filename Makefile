@@ -28,7 +28,7 @@ test:
 CHAOS_LAB_ROOT ?= ../chaos-lab
 KIND_COMPOSE ?= $(shell command -v kind-compose)
 e2e:
-	E2E_CHAOS_LAB_ROOT=$(abspath $(CHAOS_LAB_ROOT)) E2E_KIND_COMPOSE=$(abspath $(KIND_COMPOSE)) go test -tags e2e -timeout 45m -count=1 -v ./e2e/
+	E2E_CHAOS_LAB_ROOT=$(abspath $(CHAOS_LAB_ROOT)) E2E_KIND_COMPOSE=$(abspath $(KIND_COMPOSE)) go test -tags e2e -timeout 45m -count=1 -v $(if $(SCENARIO),-run "^TestNothingToNothing$$/^$(SCENARIO)$$") ./e2e/
 
 fmt:
 	go tool gofumpt -w . 2>/dev/null || gofmt -w .
