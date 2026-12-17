@@ -26,7 +26,13 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 - `internal/provider/`: the four calls, options, and per-run records.
 - `internal/kc/`: the kind-compose CLI (`up`, `down`, `describe`). Never kind-compose's code.
 - `internal/chaosmesh/`: the pinned Chaos Mesh install through Helm's Go SDK.
-- `internal/addons/`: the pinned Prometheus and metrics-server manifests, server-side applied.
+- `internal/addons/`: the pinned Prometheus and metrics-server manifests, and the Prometheus relay a
+  vcluster reaches its host's Prometheus through, server-side applied.
+- `internal/kindaws/`: the kind-aws CLI (`create`, `kubeconfig`, `services install`/`uninstall`).
+  Never kind-aws's code.
+- `internal/vcluster/`: a run's vcluster through Helm's Go SDK, and the port-forward to its API.
+- `internal/services/`: chaos-lab's `redis` and `kafka` endpoints from a kind-aws services config and
+  the instance installed from it.
 - `e2e/`: the end-to-end test, built only with `-tags e2e`.
 
 ## Design decisions
@@ -59,6 +65,32 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   `runs/<run id>.compose.yaml` beside the run record (0600: environment overrides can be secrets),
   passed to kind-compose with `-f`, and removed with the record at Teardown. Its `http_port` and
   `ready_path` reach the descriptor unless the options set them.
+- **Modes put every run in its own vcluster.** `cluster=` (local: a kind-aws cluster, created with
+  `kind-aws create` and a provider-owned config when it does not answer) or `context=` (remote: an
+  existing cluster, never created) only chooses the **host**. On it the provider installs a vcluster
+  named after the run id in a host namespace of the same name (refused if that namespace exists, since
+  it is deleted with the vcluster), and everything else goes inside: Chaos Mesh, the Prometheus relay,
+  kind-aws's stand-ins and the project. The environment is the same on kind-aws and on EKS, and a run
+  leaves nothing on the host. The vcluster is pinned to chaos-lab's integration suite's version
+  (0.38.1, `loft-sh/vcluster-oss`).
+- **The vcluster's API is reached through the host's API server only.** The provider process holds a
+  port-forward to the control plane pod for the run (`vcluster.Forward`, which opens a new connection
+  when one drops, where client-go's forwarder would stop for good), writes the run's kubeconfig
+  (`runs/<run id>.kubeconfig`, context `vcluster-<run id>`) and merges that context into the user's
+  kubeconfig without touching the current context. chaos-lab keeps the provider running until it has
+  torn the run down, so the forward outlives the scenario. Nothing is published on a node port.
+  Attach in a mode is refused: a run's vcluster lives only while its run does.
+- **kind-compose is pointed at the vcluster, not told about it.** The run gets its own
+  `runs/<run id>.kind-compose.yml` with a single `context:` target, and the project's compose files
+  (found as kind-compose finds them) are passed with `-f`.
+- **The stand-ins' endpoints come from the instance, not re-derived.** The services config gives
+  ports, TLS and credentials; the instance's state ConfigMap (`kind-aws-services`) maps each AWS name
+  to its Service, and its `kind-aws-ca` Secret holds the CA. MSK's brokers are handed over at their AWS
+  names with `kafka.broker_map` (chaos-lab after v0.4.0).
+- **Mode Teardown**: `kind-compose down` inside the vcluster when it can be reached (its images and
+  kind-compose's state are on this machine), then the vcluster and its host namespace (Helm uninstall
+  without waiting, then the namespace's deletion, waited for, which takes the volume claims Helm
+  leaves), then the context in the user's kubeconfig. The stand-ins go with the vcluster.
 
 ## Conventions
 
@@ -90,7 +122,10 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 ## Testing
 
 - Unit tests fake kind-compose (a `KindCompose` interface, and a shell-script stand-in for the CLI
-  runner) and the Chaos Mesh install. They need no cluster.
+  runner), kind-aws (`KindAWS`), the vcluster (`VCluster`), the clusters (`Kube`, client-go's fake)
+  and the Chaos Mesh install. They need no cluster, and set `KUBECONFIG` to a temporary file.
+- The modes are not in `make e2e` yet: they need a kind-aws release with the services layer. Their
+  evidence is a local run recorded in the pull request that added them.
 - `make e2e` is the evidence that matters: it inventories docker and the provider's state, runs
   chaos-lab twice from nothing, and compares. It has been shown to fail with every leftover listed
   when teardown is skipped (`-keep`). Only what a run made counts (`leftovers` in

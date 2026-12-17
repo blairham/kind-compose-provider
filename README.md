@@ -20,6 +20,58 @@ For each run it:
 4. after the run, `kind-compose down -v --rmi local`: the project, its volumes and the images it
    built. An owned cluster goes with it; a shared one stays.
 
+## Run modes: local and remote
+
+chaos-lab says only how to run (`chaos-lab run -m local`); a mode in its config names this provider and
+a few options, and the provider does the rest. Both modes put **every run in a vcluster of its own**,
+so a scenario sees the same environment on a laptop as on a shared EKS cluster:
+
+```yaml
+# chaos-lab.yaml
+modes:
+  local:
+    provider: kind-compose
+    options: {cluster: chaos-lab-aws, project-directory: env, services: env/kind-aws.yml}
+  remote:
+    provider: kind-compose
+    options: {context: dev-eks, project-directory: env, services: env/kind-aws.yml, registry: 123456789012.dkr.ecr.us-east-1.amazonaws.com}
+```
+
+- **local** (`cluster=<name>`): the host is a [kind-aws](https://github.com/blairham/kind-aws) cluster of
+  that name, shared by every run. If it does not answer, the provider runs `kind-aws create` with a
+  config of its own (`$XDG_STATE_HOME/kind-compose-provider/kind-aws/<name>.yml`: one node group); if it
+  does, it is reused as it is. It is never deleted: `kind-aws delete -c <that file>` removes it.
+- **remote** (`context=<kube context>`, optionally `kubeconfig=`): the host is that existing cluster. It
+  is never created or changed beyond the run's own namespace.
+
+For each run, on the host, the provider installs a vcluster (pinned 0.38.1, the open source build, the
+version chaos-lab's integration suite runs) named after the run id, in a namespace of the same name. Its
+API is reached through the host's API server only: the provider holds a port-forward to it for the run
+and writes its context, `vcluster-<run id>`, to the run's kubeconfig and to yours (your current
+context never changes). Then, inside the vcluster:
+
+1. Chaos Mesh, the same pinned version as on kind;
+2. container CPU and memory: on a local host the provider's Prometheus runs on the host, and the
+   vcluster reaches it through a relay (`prometheus-endpoint=<namespace>/<service>:<port>` names the
+   host's Prometheus on a remote host instead; without it, scenarios that need container usage are
+   skipped);
+3. with `services=<kind-aws.yml>`, kind-aws's RDS, ElastiCache and MSK stand-ins
+   (`kind-aws services install`), in the run's namespace, at the AWS names the file declares, with their
+   names in the vcluster's own CoreDNS;
+4. the project, with kind-compose, as a `context:` target.
+
+The descriptor names the vcluster's context, and, with `services`, chaos-lab's `redis` and `kafka`
+endpoints: the first ElastiCache replication group (TLS checked against its primary endpoint name, with
+the stand-ins' CA, and its AUTH token) and the first MSK cluster at its real broker names, on its most
+guarded open listener (SASL/SCRAM with the first `scramSecrets` user, else TLS, else plaintext), with
+`kafka.broker_map` naming the Service behind each broker. That setting needs chaos-lab after v0.4.0.
+
+Teardown runs `kind-compose down` inside the vcluster (so its built images and kind-compose's state on
+this machine go), deletes the vcluster and its host namespace, and removes its context from your
+kubeconfig. The stand-ins, Chaos Mesh and the relay go with the vcluster; the host keeps nothing of the
+run. A project that builds images needs `registry=` in either mode, since the vcluster is a `context:`
+target.
+
 ## Options (`-provider-opt key=value`)
 
 | Key | |
@@ -35,6 +87,11 @@ For each run it:
 | `prometheus-endpoint` | a Prometheus to read instead, `<namespace>/<service>:<port>` or a URL; nothing is installed |
 | `metrics-server` | `true` to install metrics-server on kind, for `kubectl top` (default `false`) |
 | `ready-path.<service>`, `http-port.<service>` | what chaos-lab's HTTP primitives use |
+| `cluster` | local mode: the kind-aws cluster that hosts each run's vcluster, created when missing |
+| `context`, `kubeconfig` | remote mode: the existing cluster that hosts each run's vcluster |
+| `registry` | either mode: where images the project builds are pushed for the vcluster to pull |
+| `services` | either mode: a kind-aws.yml whose `rds`, `elasticache` and `msk` stand-ins each run gets |
+| `kind-aws` | the kind-aws binary (default: on PATH) |
 
 On kind the provider installs a pinned Prometheus (v3.17.0, server only, in namespace `monitoring`)
 that scrapes the kubelets' cAdvisor metrics every 5s, and names it as the environment's `prometheus`
