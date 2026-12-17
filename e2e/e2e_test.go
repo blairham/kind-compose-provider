@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const runs = 2
@@ -99,6 +100,65 @@ func steps(out string) []string {
 	return s
 }
 
+// shared creates the cluster the vcluster scenario's runs share, deleted with
+// the test, and returns a kind-compose.yml that puts a project in a vcluster
+// on it.
+func shared(t *testing.T, root string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if slices.Contains(lines(t, "kind", "get", "clusters"), sharedCluster) {
+		t.Fatalf("kind cluster %s is already there", sharedCluster)
+	}
+	t.Cleanup(func() {
+		if out, err := exec.Command("kind", "delete", "cluster", "--name", sharedCluster,
+			"--kubeconfig", filepath.Join(dir, "kubeconfig")).CombinedOutput(); err != nil {
+			t.Errorf("delete %s: %v\n%s", sharedCluster, err, out)
+		}
+	})
+	if out, err := exec.Command(
+		"kind",
+		"create",
+		"cluster",
+		"--name",
+		sharedCluster,
+		"--wait",
+		"2m",
+		"--kubeconfig",
+		filepath.Join(dir, "kubeconfig"),
+	).CombinedOutput(); err != nil { //nolint:gosec // the test's own temp dir
+		t.Fatalf("create %s: %v\n%s", sharedCluster, err, out)
+	}
+	cfg := filepath.Join(dir, "kind-compose.yml")
+	yml := "compose: " + filepath.Join(root, "examples/environments/kind-compose-basic/compose.yaml") + `
+default: vc
+targets:
+  vc:
+    kind: {name: ` + sharedCluster + `, shared: true, create: never, isolation: vcluster}
+`
+	if err := os.WriteFile(cfg, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// noRunNamespaces fails when a run's host namespace, which holds its
+// vcluster, outlives it. It goes a moment after kind-compose asks.
+func noRunNamespaces(t *testing.T, run int) {
+	t.Helper()
+	var left []string
+	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		all := lines(t, "docker", "exec", sharedCluster+"-control-plane",
+			"kubectl", "--kubeconfig", "/etc/kubernetes/admin.conf", "get", "namespaces", "-o", "name")
+		if !slices.Contains(all, "namespace/monitoring") {
+			t.Fatalf("the host's namespaces lack Prometheus's: %q is not the host the run used", all)
+		}
+		if left = slices.DeleteFunc(all, func(n string) bool { return !runID.MatchString(n) }); len(left) == 0 {
+			return
+		}
+	}
+	t.Errorf("run %d left %q on the shared cluster", run, left)
+}
+
 func TestNothingToNothing(t *testing.T) {
 	root := need(t, "E2E_CHAOS_LAB_ROOT")
 	kindCompose := need(t, "E2E_KIND_COMPOSE")
@@ -126,15 +186,18 @@ func TestNothingToNothing(t *testing.T) {
 		t.Fatalf("the inventory saw no docker networks or images at all: it is not looking")
 	}
 	for _, sc := range scenarios() {
-		t.Run(sc.name, func(t *testing.T) {
+		t.Run(sc.title(), func(t *testing.T) {
+			target := []string{"-provider-opt", "target=ephemeral"}
+			if sc.vcluster {
+				target = []string{"-provider-opt", "config=" + shared(t, root)}
+			}
 			var got [runs][]string
 			for i := range runs {
 				args := append([]string{
 					"run", "-s", sc.name, "--set", "component=api", "-provider", "kind-compose", "-no-history",
 					"-provider-opt", "project-directory=examples/environments/kind-compose-basic",
-					"-provider-opt", "target=ephemeral",
 					"-provider-opt", "kind-compose=" + kindCompose,
-				}, sc.args...)
+				}, slices.Concat(target, sc.args)...)
 				cmd := exec.Command(filepath.Join(root, "build", "chaos-lab"), args...) //nolint:gosec // the checkout's own binary
 				cmd.Dir, cmd.Env = root, env
 				var out bytes.Buffer
@@ -152,6 +215,9 @@ func TestNothingToNothing(t *testing.T) {
 				}
 				if d := leftovers(before, take(t, stateDir, kcDir)); len(d) > 0 {
 					t.Errorf("run %d left something behind:\n  %s", i+1, strings.Join(d, "\n  "))
+				}
+				if sc.vcluster {
+					noRunNamespaces(t, i+1)
 				}
 			}
 			for i := 1; i < runs; i++ {

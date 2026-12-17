@@ -11,13 +11,27 @@ import (
 	"testing"
 )
 
+// sharedCluster is the cluster the vcluster scenario's runs share.
+const sharedCluster = "kcp-e2e-shared"
+
 // scenario is one chaos-lab scenario the test runs, and the lines that prove
 // it did what it says (each must appear in its output).
 type scenario struct {
 	name     string
+	as       string // its name here and in the workflow, when one scenario runs in two places
 	args     []string
 	verdict  string
 	evidence []string
+	// vcluster runs it on a cluster that outlives the run, in a vcluster of
+	// its own (kind-compose's isolation: vcluster), not on its own cluster.
+	vcluster bool
+}
+
+func (s scenario) title() string {
+	if s.as != "" {
+		return s.as
+	}
+	return s.name
 }
 
 func scenarios() []scenario {
@@ -54,6 +68,18 @@ func scenarios() []scenario {
 				"> ready 200 on 10 checks under stress",
 			},
 		},
+		{
+			// Measured CPU is what isolation puts at risk: the kubelets are
+			// the host's, so Prometheus is too, behind a relay in the vcluster.
+			name: "CPUStressStaysReady", as: "CPUStressInAVCluster", vcluster: true, verdict: "PASS",
+			evidence: []string{
+				"> Chaos Mesh on vcluster-chaos-<run>: installed",
+				"> Prometheus on kind-" + sharedCluster + ": ",
+				"> Prometheus relay in vcluster-chaos-<run>: ",
+				"cores under the stress (measured)",
+				"> ready 200 on 10 checks under stress",
+			},
+		},
 		disk,
 		{
 			// Declares its environment; the compose file in project-directory
@@ -87,7 +113,7 @@ func TestTheWorkflowRunsEveryScenario(t *testing.T) {
 	all := scenarios()
 	want := make([]string, 0, len(all))
 	for _, sc := range all {
-		want = append(want, sc.name)
+		want = append(want, sc.title())
 	}
 	slices.Sort(listed)
 	slices.Sort(want)
