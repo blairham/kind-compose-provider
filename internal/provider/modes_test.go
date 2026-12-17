@@ -21,11 +21,11 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kc"
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
-	"github.com/blairham/kind-compose-provider/internal/services"
 	"github.com/blairham/kind-compose-provider/internal/vcluster"
+	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
+	"github.com/blairham/kind-compose-provider/pkg/services"
 )
 
 // fakeKindAWS stands in for kind-aws: create makes the cluster reachable,
@@ -186,11 +186,9 @@ func newModeTest(t *testing.T, existing bool) *modeTest {
 	p.KindAWS = func(string) KindAWS { return m.ka }
 	p.VClusters = m.vc
 	ensure := p.EnsureChaosMesh
-	p.EnsureChaosMesh = func(
-		ctx context.Context, c chaosmesh.Cluster, version, cacheDir string, d chaosmesh.Daemon,
-	) (chaosmesh.Result, error) {
-		m.daemon = append(m.daemon, d)
-		return ensure(ctx, c, version, cacheDir, d)
+	p.EnsureChaosMesh = func(ctx context.Context, c chaosmesh.Cluster, o chaosmesh.Options) (chaosmesh.Result, error) {
+		m.daemon = append(m.daemon, o.Daemon)
+		return ensure(ctx, c, o)
 	}
 	p.Kube = func(c kindaws.Cluster) (kubernetes.Interface, error) {
 		switch {

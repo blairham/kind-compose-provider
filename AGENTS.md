@@ -25,14 +25,15 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   plugin when chaos-lab's handshake cookie is set and runs the CLI otherwise.
 - `internal/provider/`: the four calls, options, and per-run records.
 - `internal/kc/`: the kind-compose CLI (`up`, `down`, `describe`). Never kind-compose's code.
-- `internal/chaosmesh/`: the pinned Chaos Mesh install through Helm's Go SDK.
-- `internal/addons/`: the pinned Prometheus and metrics-server manifests, and the Prometheus relay a
-  vcluster reaches its host's Prometheus through, server-side applied.
+- `pkg/chaosmesh/`: the pinned Chaos Mesh install through Helm's Go SDK, and where its daemon runs.
+- `pkg/prometheus/`: the pinned Prometheus manifest, labeled for the provider that applies it.
+- `internal/addons/`: applies the pinned Prometheus (`pkg/prometheus`) and metrics-server manifests, and
+  the Prometheus relay a vcluster reaches its host's Prometheus through, server-side.
 - `internal/kindaws/`: the kind-aws CLI (`create`, `kubeconfig`, `services install`/`uninstall`,
   `pod-identity create`/`delete`/`list`).
   Never kind-aws's code.
 - `internal/vcluster/`: a run's vcluster through Helm's Go SDK, and the port-forward to its API.
-- `internal/services/`: chaos-lab's `redis` and `kafka` endpoints from a kind-aws services config and
+- `pkg/services/`: chaos-lab's `redis` and `kafka` endpoints from a kind-aws services config and
   the instance installed from it.
 - `e2e/`: the end-to-end test, built only with `-tags e2e`.
 
@@ -53,7 +54,7 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   (`$XDG_CACHE_HOME/kind-compose-provider/helm`), never the user's Helm config.
   Its `chaos-daemon` is privileged, and a cluster that refuses it (a PodSecurity level on the
   namespace, or on a vcluster's host namespace) would leave Helm waiting out its 5 minutes: the install
-  watches for the refusal (`internal/chaosmesh/refused.go`: a controller's `FailedCreate` of pods or a
+  watches for the refusal (`pkg/chaosmesh/refused.go`: a controller's `FailedCreate` of pods or a
   vcluster's `SyncError` on a Pod, that says "is forbidden", seen since this attempt began, on a pod
   still Pending) and stops at once, quoting it. Both reasons also carry what refuses no pod: transient
   errors (an update conflict) and a vcluster's RBAC on other kinds (forbidden to update a Service's
@@ -61,7 +62,7 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   other failed wait names each pod that is not ready and why.
 - **Prometheus on kind, by default.** chaos-lab reads container CPU and memory from the
   environment's `prometheus` endpoint, so on a `kind` target the provider applies a pinned
-  Prometheus (`internal/addons/prometheus.yaml`: server only, cAdvisor every 5s, two hours in
+  Prometheus (`pkg/prometheus/prometheus.yaml`: server only, cAdvisor every 5s, two hours in
   memory) and names `monitoring/prometheus:web`. `prometheus-endpoint` names another one instead,
   and is the only way on a `context:` target. metrics-server (pinned v0.9.1, plus
   `--kubelet-insecure-tls` for kind's self-signed kubelets) is opt-in: chaos-lab does not read it.
@@ -133,6 +134,14 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   `Abandon` when chaos-lab was killed, which tears down the runs this process holds and tells nobody (the
   pipes are dead). When the provider died too, or with `-keep`, the record is what is left, and the
   `teardown` command works from it; a record's `pid` is how it tells a run still going.
+
+- **`pkg/` is shared with k3s-provider, at a released tag.** `pkg/chaosmesh`, `pkg/prometheus` and
+  `pkg/services` are k3s-provider's too (its #11), so the pinned Chaos Mesh (and the arm64 rules that came
+  with 2.8.10), the Prometheus manifest and kind-aws's services contract are one in both providers. What
+  differs is an option, not a copy: k3s's containerd socket and one controller (`chaosmesh.Options`), the
+  owner the Prometheus objects are labeled with (`prometheus.Manifest`). They are this module's public API:
+  a change that breaks a caller is a `feat!:`, and k3s-provider moves when it bumps. Everything else stays
+  `internal/`.
 
 ## Conventions
 

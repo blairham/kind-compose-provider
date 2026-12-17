@@ -6,6 +6,7 @@ package services
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -176,5 +177,30 @@ func TestEndpointsRefuseWhatTheInstanceLacks(t *testing.T) {
 	}
 	if eps, err := Endpoints(empty, in); err != nil || len(eps) != 0 {
 		t.Errorf("no data services: %v, %v; want none", eps, err)
+	}
+}
+
+// The sections a services install leaves out are named, and only those.
+func TestNotInstalled(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		yaml string
+		want []string
+	}{
+		{"elasticache: [{primaryEndpoint: a.example}]\n", nil},
+		{"s3: {buckets: [b]}\n", []string{"s3"}},
+		{"podIdentity: [{serviceAccount: api}]\ns3: {}\n", []string{"s3", "podIdentity"}},
+	} {
+		path := filepath.Join(dir, "kind-aws.yml")
+		if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := ReadConfig(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.NotInstalled(); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: NotInstalled = %v, want %v", tc.yaml, got, tc.want)
+		}
 	}
 }

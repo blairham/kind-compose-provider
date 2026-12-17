@@ -14,12 +14,12 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// daemonSetFrom is the DaemonSet the chart renders from values(d): its
+// daemonSetFrom is the DaemonSet the chart renders from Values: its
 // affinity and update strategy, round-tripped through JSON as Helm would.
 func daemonSetFrom(t *testing.T, d Daemon) *appsv1.DaemonSet {
 	t.Helper()
 	ds := &appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: DaemonSet, Namespace: Namespace}}
-	cd, _ := values(d)["chaosDaemon"].(map[string]any)
+	cd, _ := Values(Options{Daemon: d})["chaosDaemon"].(map[string]any)
 	if a, ok := cd["affinity"]; ok {
 		b, err := json.Marshal(a)
 		if err != nil {
@@ -58,7 +58,7 @@ func TestValuesPlaceTheDaemon(t *testing.T) {
 	if named.Spec.UpdateStrategy.Type != appsv1.OnDeleteDaemonSetStrategyType {
 		t.Errorf("update strategy %q, want OnDelete", named.Spec.UpdateStrategy.Type)
 	}
-	cd, _ := values(DaemonOnNamed)["chaosDaemon"].(map[string]any)
+	cd, _ := Values(Options{Daemon: DaemonOnNamed})["chaosDaemon"].(map[string]any)
 	if _, ok := cd["nodeSelector"]; ok {
 		t.Error("DaemonOnNamed sets a node selector")
 	}

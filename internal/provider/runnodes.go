@@ -19,7 +19,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 
-	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
+	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
 )
 
 // daemonTimeout bounds the wait for the daemons after up: a fresh node pulls

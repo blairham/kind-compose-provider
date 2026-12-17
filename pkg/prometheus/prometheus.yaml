@@ -1,24 +1,25 @@
-# A Prometheus for chaos-lab on a kind cluster: one server that scrapes every
-# kubelet's cAdvisor metrics every 5s and keeps two hours of them in memory.
-# chaos-lab reads container CPU and memory from it, by container ID.
+# A Prometheus for chaos-lab: one server that scrapes every kubelet's cAdvisor
+# metrics every 5s and keeps two hours of them in memory. chaos-lab reads
+# container CPU and memory from it, by container ID. Manifest fills in the
+# provider that applies it, so this file is not applied as it is.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
-  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+  labels: {app.kubernetes.io/managed-by: __OWNER__}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: prometheus
   namespace: monitoring
-  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+  labels: {app.kubernetes.io/managed-by: __OWNER__}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: kind-compose-provider-prometheus
-  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+  name: __OWNER__-prometheus
+  labels: {app.kubernetes.io/managed-by: __OWNER__}
 rules:
   - apiGroups: [""]
     resources: [nodes]
@@ -30,9 +31,9 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: kind-compose-provider-prometheus
-  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kind-compose-provider-prometheus}
+  name: __OWNER__-prometheus
+  labels: {app.kubernetes.io/managed-by: __OWNER__}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: __OWNER__-prometheus}
 subjects: [{kind: ServiceAccount, name: prometheus, namespace: monitoring}]
 ---
 apiVersion: v1
@@ -40,7 +41,7 @@ kind: ConfigMap
 metadata:
   name: prometheus
   namespace: monitoring
-  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+  labels: {app.kubernetes.io/managed-by: __OWNER__}
 data:
   prometheus.yml: |
     global: {scrape_interval: 5s}
@@ -57,7 +58,7 @@ kind: Deployment
 metadata:
   name: prometheus
   namespace: monitoring
-  labels: {app: prometheus, app.kubernetes.io/managed-by: kind-compose-provider}
+  labels: {app: prometheus, app.kubernetes.io/managed-by: __OWNER__}
 spec:
   selector: {matchLabels: {app: prometheus}}
   template:
@@ -85,7 +86,7 @@ kind: Service
 metadata:
   name: prometheus
   namespace: monitoring
-  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+  labels: {app.kubernetes.io/managed-by: __OWNER__}
 spec:
   selector: {app: prometheus}
   ports: [{name: web, port: 80, targetPort: http}]

@@ -1,10 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Blair Hamilton
 // SPDX-License-Identifier: Apache-2.0
 
-// Package chaosmesh installs a pinned Chaos Mesh on a kind cluster through
-// Helm's Go SDK: no helm binary, no script. It is idempotent: a cluster that
-// already runs the pinned version is left alone. It never uninstalls; the
-// cluster owns Chaos Mesh once it is there.
+// Package chaosmesh installs a pinned Chaos Mesh through Helm's Go SDK: no
+// helm binary, no script. It is idempotent: a cluster that already runs the
+// pinned version is left alone. It never uninstalls; the cluster owns Chaos
+// Mesh once it is there.
+//
+// It is shared with k3s-provider, which installs it into each run's k3s
+// cluster with k3s's containerd socket and one controller: the pinned
+// version, and the arm64 rules that come with it, are one in both providers.
 package chaosmesh
 
 import (
@@ -28,31 +32,61 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// The pinned install. The values are kind's: containerd, at its socket.
-// 2.8.10 is the first release whose arm64 chaos-daemon ships an arm64 toda;
-// before it, IOChaos could not inject on arm64 nodes at all.
+// The pinned install. 2.8.10 is the first release whose arm64 chaos-daemon
+// ships an arm64 toda; before it, IOChaos could not inject on arm64 nodes at
+// all.
 const (
 	DefaultVersion = "2.8.10"
-	Release        = "chaos-mesh"
-	Namespace      = "chaos-mesh"
-	repoURL        = "https://charts.chaos-mesh.org"
-	chartName      = "chaos-mesh"
-	timeout        = 5 * time.Minute
+	// DefaultSocketPath is containerd's own socket, where kind's nodes have
+	// it. k3s has its own.
+	DefaultSocketPath = "/run/containerd/containerd.sock"
+	Release           = "chaos-mesh"
+	Namespace         = "chaos-mesh"
+	repoURL           = "https://charts.chaos-mesh.org"
+	chartName         = "chaos-mesh"
+	timeout           = 5 * time.Minute
 )
 
-// values are the chart's values, with the chaos-daemon placed as d says.
-func values(d Daemon) map[string]any {
+// Options are an install's.
+type Options struct {
+	// Version is the chart's; empty is DefaultVersion.
+	Version string
+	// CacheDir holds Helm's chart cache and repository file, never the
+	// user's Helm config.
+	CacheDir string
+	// SocketPath is containerd's socket on the nodes; empty is
+	// DefaultSocketPath. The daemon reaches containers through it, and finds
+	// none at the wrong one.
+	SocketPath string
+	// ControllerReplicas is the controller manager's replicas; 0 is the
+	// chart's three.
+	ControllerReplicas int
+	// Daemon says where the privileged chaos-daemon runs.
+	Daemon Daemon
+}
+
+// Values are the chart's values for o: containerd at o's socket, the
+// chaos-daemon placed as o says, and no dashboard.
+func Values(o Options) map[string]any {
+	socket := o.SocketPath
+	if socket == "" {
+		socket = DefaultSocketPath
+	}
 	daemon := map[string]any{
 		"runtime":    "containerd",
-		"socketPath": "/run/containerd/containerd.sock",
+		"socketPath": socket,
 	}
-	for k, v := range daemonValues(d) {
+	for k, v := range daemonValues(o.Daemon) {
 		daemon[k] = v
 	}
-	return map[string]any{
+	v := map[string]any{
 		"chaosDaemon": daemon,
 		"dashboard":   map[string]any{"create": false},
 	}
+	if o.ControllerReplicas > 0 {
+		v["controllerManager"] = map[string]any{"replicaCount": o.ControllerReplicas}
+	}
+	return v
 }
 
 // Cluster is where to install: always an explicit kubeconfig and context.
@@ -71,16 +105,15 @@ const (
 	Upgraded  Result = "upgraded"  // another version, or a failed release, replaced
 )
 
-// Ensure makes sure Chaos Mesh version runs on c. Helm's chart cache and
-// repository file live under cacheDir, never in the user's Helm config.
-// d says where the privileged chaos-daemon runs.
-func Ensure(ctx context.Context, c Cluster, version, cacheDir string, d Daemon) (Result, error) {
+// Ensure makes sure Chaos Mesh o.Version runs on c, as o says.
+func Ensure(ctx context.Context, c Cluster, o Options) (Result, error) {
 	if c.Context == "" {
 		return "", errors.New("chaos-mesh: no kube context; refusing to use the current one")
 	}
-	if version == "" {
-		version = DefaultVersion
+	if o.Version == "" {
+		o.Version = DefaultVersion
 	}
+	version, cacheDir := o.Version, o.CacheDir
 	settings := cli.New()
 	settings.KubeConfig, settings.KubeContext = c.Kubeconfig, c.Context
 	settings.RepositoryConfig = filepath.Join(cacheDir, "repositories.yaml")
@@ -119,7 +152,7 @@ func Ensure(ctx context.Context, c Cluster, version, cacheDir string, d Daemon) 
 		in := action.NewInstall(cfg)
 		in.ReleaseName, in.Namespace, in.CreateNamespace = Release, Namespace, true
 		in.WaitStrategy, in.Timeout = kube.StatusWatcherStrategy, timeout
-		if _, err := in.RunWithContext(run, ch, values(d)); err != nil {
+		if _, err := in.RunWithContext(run, ch, Values(o)); err != nil {
 			err = explain(ctx, run, cs, err)
 			return "", fmt.Errorf("chaos-mesh %s: install on %s: %w", version, c.Context, err)
 		}
@@ -133,7 +166,7 @@ func Ensure(ctx context.Context, c Cluster, version, cacheDir string, d Daemon) 
 	up := action.NewUpgrade(cfg)
 	up.Namespace = Namespace
 	up.WaitStrategy, up.Timeout = kube.StatusWatcherStrategy, timeout
-	if _, err := up.RunWithContext(run, Release, ch, values(d)); err != nil {
+	if _, err := up.RunWithContext(run, Release, ch, Values(o)); err != nil {
 		err = explain(ctx, run, cs, err)
 		return "", fmt.Errorf("chaos-mesh %s: upgrade on %s: %w", version, c.Context, err)
 	}

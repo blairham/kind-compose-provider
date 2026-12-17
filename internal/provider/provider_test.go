@@ -22,9 +22,9 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/blairham/kind-compose-provider/internal/addons"
-	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kc"
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
+	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
 )
 
 // fakeKC records what the provider asked kind-compose to do.
@@ -95,9 +95,7 @@ func newTestAddons(t *testing.T, d *kc.Description) (*Provider, *fakeKC, *[]chao
 		},
 		StateDir: t.TempDir(), CacheDir: t.TempDir(),
 		KindCompose: func(bin string) KindCompose { f.bins = append(f.bins, bin); return f },
-		EnsureChaosMesh: func(
-			_ context.Context, c chaosmesh.Cluster, _, _ string, _ chaosmesh.Daemon,
-		) (chaosmesh.Result, error) {
+		EnsureChaosMesh: func(_ context.Context, c chaosmesh.Cluster, _ chaosmesh.Options) (chaosmesh.Result, error) {
 			installs = append(installs, c)
 			return chaosmesh.Installed, nil
 		},
