@@ -3,7 +3,7 @@ module github.com/blairham/kind-compose-provider
 go 1.27.5
 
 require (
-	github.com/blairham/chaos-lab v0.1.0
+	github.com/blairham/chaos-lab v0.3.0
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/hashicorp/cli v1.1.7
 	github.com/jessevdk/go-flags v1.6.1
