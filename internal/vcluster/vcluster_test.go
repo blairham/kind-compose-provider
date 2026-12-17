@@ -4,6 +4,7 @@
 package vcluster
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 )
@@ -36,5 +37,34 @@ func TestSyncServiceAccountsValue(t *testing.T) {
 	}
 	if _, ok := (Spec{Name: "r"}).values()["sync"]; ok {
 		t.Error("sync values without SyncServiceAccounts")
+	}
+}
+
+// Placement reaches the control plane and every synced pod: the selector
+// through the host nodes the vcluster syncs (which is what makes it add the
+// selector to each pod, measured on 0.38.1), the tolerations enforced. It
+// sits beside ServiceAccount syncing, not instead of it.
+func TestPlacementValues(t *testing.T) {
+	v := Spec{
+		Name: "r", SyncServiceAccounts: true,
+		NodeSelector: map[string]string{"plane": "perf"},
+		Tolerations:  []string{"plane=perf:NoSchedule", "spot:NoExecute"},
+	}.values()
+	got, err := json.Marshal(map[string]any{"cp": v["controlPlane"], "sync": v["sync"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"cp":{"statefulSet":{"image":{"repository":"loft-sh/vcluster-oss"},` +
+		`"scheduling":{"nodeSelector":{"plane":"perf"},"tolerations":[` +
+		`{"effect":"NoSchedule","key":"plane","operator":"Equal","value":"perf"},` +
+		`{"effect":"NoExecute","key":"spot","operator":"Exists"}]}}},` +
+		`"sync":{"fromHost":{"nodes":{"enabled":true,"selector":{"labels":{"plane":"perf"}}}},` +
+		`"toHost":{"pods":{"enforceTolerations":["plane=perf:NoSchedule","spot:NoExecute"]},` +
+		`"serviceAccounts":{"enabled":true}}}}`
+	if string(got) != want {
+		t.Errorf("values\n got %s\nwant %s", got, want)
+	}
+	if _, ok := (Spec{Name: "r"}).values()["controlPlane"].(map[string]any)["statefulSet"].(map[string]any)["scheduling"]; ok {
+		t.Error("scheduling values without placement")
 	}
 }

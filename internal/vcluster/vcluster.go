@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"helm.sh/helm/v4/pkg/action"
@@ -64,18 +65,53 @@ type Spec struct {
 	// ServiceAccount of its own (HostName) rather than the shared
 	// vc-workload-<name>: what a host Pod Identity association matches.
 	SyncServiceAccounts bool
+	// NodeSelector and Tolerations place the control plane and every pod
+	// the vcluster syncs to the host. The selector also limits the host
+	// nodes it syncs, which is what makes vcluster add it to each synced
+	// pod (measured on 0.38.1), so a DaemonSet inside covers only those.
+	// Tolerations are vcluster's spelling: key=value:Effect or key:Effect.
+	NodeSelector map[string]string
+	Tolerations  []string
 }
 
 func (s Spec) values() map[string]any {
-	v := map[string]any{
-		"controlPlane": map[string]any{
-			"statefulSet": map[string]any{"image": map[string]any{"repository": image}},
-		},
-	}
+	statefulSet := map[string]any{"image": map[string]any{"repository": image}}
+	v := map[string]any{"controlPlane": map[string]any{"statefulSet": statefulSet}}
+	toHost, fromHost := map[string]any{}, map[string]any{}
 	if s.SyncServiceAccounts {
-		v["sync"] = map[string]any{
-			"toHost": map[string]any{"serviceAccounts": map[string]any{"enabled": true}},
+		toHost["serviceAccounts"] = map[string]any{"enabled": true}
+	}
+	scheduling := map[string]any{}
+	if len(s.NodeSelector) > 0 {
+		labels := map[string]any{}
+		for k, val := range s.NodeSelector {
+			labels[k] = val
 		}
+		scheduling["nodeSelector"] = labels
+		fromHost["nodes"] = map[string]any{"enabled": true, "selector": map[string]any{"labels": labels}}
+	}
+	if len(s.Tolerations) > 0 {
+		enforce := make([]any, 0, len(s.Tolerations))
+		tols := make([]any, 0, len(s.Tolerations))
+		for _, t := range s.Tolerations {
+			enforce = append(enforce, t)
+			tols = append(tols, toleration(t))
+		}
+		scheduling["tolerations"] = tols
+		toHost["pods"] = map[string]any{"enforceTolerations": enforce}
+	}
+	if len(scheduling) > 0 {
+		statefulSet["scheduling"] = scheduling
+	}
+	sync := map[string]any{}
+	if len(toHost) > 0 {
+		sync["toHost"] = toHost
+	}
+	if len(fromHost) > 0 {
+		sync["fromHost"] = fromHost
+	}
+	if len(sync) > 0 {
+		v["sync"] = sync
 	}
 	if len(s.FromHost) > 0 {
 		from := make([]any, 0, len(s.FromHost))
@@ -85,6 +121,17 @@ func (s Spec) values() map[string]any {
 		v["networking"] = map[string]any{"replicateServices": map[string]any{"fromHost": from}}
 	}
 	return v
+}
+
+// toleration is a Kubernetes toleration from vcluster's spelling of one:
+// key=value:Effect tolerates that value, key:Effect any value.
+func toleration(t string) map[string]any {
+	kv, effect, _ := strings.Cut(t, ":")
+	k, val, hasValue := strings.Cut(kv, "=")
+	if !hasValue {
+		return map[string]any{"key": k, "operator": "Exists", "effect": effect}
+	}
+	return map[string]any{"key": k, "operator": "Equal", "value": val, "effect": effect}
 }
 
 // HostName is the name vcluster gives a namespaced object it syncs to its

@@ -32,6 +32,8 @@ const (
 	optRegistry     = "registry"            // remote mode: where images built for the cluster are pushed
 	optServices     = "services"            // a kind-aws services config: its stand-ins, per run
 	optKindAWS      = "kind-aws"            // the kind-aws binary
+	optNodeSelector = "node-selector"       // modes: host node labels every run pod needs, k=v,k=v
+	optTolerations  = "tolerations"         // modes: host taints every run pod tolerates, key=value:Effect or key:Effect
 	prefReadyPath   = "ready-path."         // ready-path.<service>=/path
 	prefHTTPPort    = "http-port."          // http-port.<service>=8080
 )
@@ -54,6 +56,10 @@ type options struct {
 	services     string
 	kindAWS      string
 	files        []string
+	// nodeSelector and tolerations place the run's vcluster and every pod
+	// it syncs on the host (modes only).
+	nodeSelector map[string]string
+	tolerations  []string
 	chaosMesh    bool
 	prometheus   bool
 	metricsSrv   bool
@@ -104,6 +110,9 @@ func (o options) checkMode() error {
 	case o.services != "" && o.cluster == "" && o.context == "":
 		return fmt.Errorf("provider option %s needs %s or %s: the stand-ins go into the run's namespace on that cluster",
 			optServices, optCluster, optContext)
+	case !o.mode() && (len(o.nodeSelector) > 0 || len(o.tolerations) > 0):
+		return fmt.Errorf("provider options %s and %s need %s or %s: they place the run's vcluster on that host",
+			optNodeSelector, optTolerations, optCluster, optContext)
 	case o.cluster != "" && !clusterName.MatchString(o.cluster):
 		return fmt.Errorf("provider option %s=%q: want a kind cluster name (lowercase letters, digits and dashes)",
 			optCluster, o.cluster)
@@ -159,6 +168,18 @@ func (o *options) set(k, v string, abs func(string) string) error {
 		o.services = abs(v)
 	case optKindAWS:
 		o.kindAWS = v
+	case optNodeSelector:
+		sel, err := parseNodeSelector(v)
+		if err != nil {
+			return err
+		}
+		o.nodeSelector = sel
+	case optTolerations:
+		tols, err := parseTolerations(v)
+		if err != nil {
+			return err
+		}
+		o.tolerations = tols
 	default:
 		return o.setPerService(k, v)
 	}
@@ -186,8 +207,56 @@ func (o *options) setPerService(k, v string) error {
 var knownOptions = []string{
 	optProjectDir, optConfig, optFile, optTarget, optProject, optBin, optChaosMesh, optChaosMeshVer,
 	optPrometheus, optPromEndpoint, optMetricsSrv, optCluster, optContext, optKubeconfig, optRegistry,
-	optServices, optKindAWS, prefReadyPath + "<service>", prefHTTPPort + "<service>",
+	optServices, optKindAWS, optNodeSelector, optTolerations, prefReadyPath + "<service>", prefHTTPPort + "<service>",
 }
 
 // names reports whether the options name any compose project at all.
 func (o options) names() bool { return o.projectDir != "" || o.config != "" || len(o.files) > 0 }
+
+// parseNodeSelector reads node-selector: comma-separated key=value labels.
+func parseNodeSelector(v string) (map[string]string, error) {
+	sel := map[string]string{}
+	for kv := range strings.SplitSeq(v, ",") {
+		if kv = strings.TrimSpace(kv); kv == "" {
+			continue
+		}
+		k, val, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("provider option %s: %q: want key=value", optNodeSelector, kv)
+		}
+		sel[k] = val
+	}
+	if len(sel) == 0 {
+		return nil, fmt.Errorf("provider option %s is empty: want comma-separated key=value labels", optNodeSelector)
+	}
+	return sel, nil
+}
+
+// parseTolerations reads tolerations: comma-separated key=value:Effect
+// (tolerates that value) or key:Effect (any value), as vcluster's
+// enforceTolerations spells them.
+func parseTolerations(v string) ([]string, error) {
+	var tols []string
+	for t := range strings.SplitSeq(v, ",") {
+		if t = strings.TrimSpace(t); t == "" {
+			continue
+		}
+		kv, effect, ok := strings.Cut(t, ":")
+		k, _, _ := strings.Cut(kv, "=")
+		switch {
+		case !ok || k == "":
+			return nil, fmt.Errorf("provider option %s: %q: want key=value:Effect or key:Effect", optTolerations, t)
+		case effect != "NoSchedule" && effect != "PreferNoSchedule" && effect != "NoExecute":
+			return nil, fmt.Errorf("provider option %s: %q: the effect must be NoSchedule, PreferNoSchedule or NoExecute",
+				optTolerations, t)
+		}
+		tols = append(tols, t)
+	}
+	if len(tols) == 0 {
+		return nil, fmt.Errorf(
+			"provider option %s is empty: want comma-separated key=value:Effect tolerations",
+			optTolerations,
+		)
+	}
+	return tols, nil
+}

@@ -86,6 +86,11 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   kind-aws's stand-ins and the project. The environment is the same on kind-aws and on EKS, and a run
   leaves nothing on the host. The vcluster is pinned to chaos-lab's integration suite's version
   (0.38.1, `loft-sh/vcluster-oss`).
+  `node-selector` and `tolerations` place the run on a shared host: the control plane gets both as
+  scheduling, the tolerations are enforced on every synced pod, and the selector limits the host nodes
+  the vcluster syncs, which is what makes vcluster add it to each synced pod (measured on 0.38.1). So a
+  DaemonSet inside (Chaos Mesh's daemon) covers only those nodes. Without them, a run lands wherever the
+  host's scheduler puts untolerated pods, which on a shared cluster is usually its system nodes.
 - **The vcluster's API is reached through the host's API server only.** The provider process holds a
   port-forward to the control plane pod for the run (`vcluster.Forward`, which opens a new connection
   when one drops, where client-go's forwarder would stop for good), writes the run's kubeconfig

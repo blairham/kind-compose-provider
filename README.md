@@ -112,6 +112,8 @@ target.
 | `registry` | either mode: where images the project builds are pushed for the vcluster to pull |
 | `services` | either mode: a kind-aws.yml whose `rds`, `elasticache` and `msk` stand-ins each run gets, and whose `podIdentity` entries are its Pod Identity associations on a kind-aws host |
 | `kind-aws` | the kind-aws binary (default: on PATH) |
+| `node-selector` | either mode: host node labels the run's vcluster and every pod it syncs must land on, `key=value,...` |
+| `tolerations` | either mode: host taints they tolerate, `key=value:Effect` or `key:Effect`, comma-separated |
 
 On kind the provider installs a pinned Prometheus (v3.17.0, server only, in namespace `monitoring`)
 that scrapes the kubelets' cAdvisor metrics every 5s, and names it as the environment's `prometheus`
