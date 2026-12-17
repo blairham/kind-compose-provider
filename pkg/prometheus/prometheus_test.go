@@ -24,11 +24,11 @@ func TestManifestIsTheOwners(t *testing.T) {
 	}
 	for _, d := range docs {
 		var o struct {
-			Kind     string
 			Metadata struct {
-				Name   string
 				Labels map[string]string
+				Name   string
 			}
+			Kind string
 		}
 		if err := yaml.Unmarshal(d, &o); err != nil {
 			t.Fatal(err)
