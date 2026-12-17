@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/blairham/kind-compose-provider/compare/v0.4.0...v0.5.0) (2026-12-17)
+
+
+### Added
+
+* node-selector and tolerations place a mode's run on its host ([#34](https://github.com/blairham/kind-compose-provider/issues/34)) ([53fb84c](https://github.com/blairham/kind-compose-provider/commit/53fb84c333975269f9da950deb4ce39f60594420))
+* per-run Pod Identity associations on a kind-aws host ([#29](https://github.com/blairham/kind-compose-provider/issues/29)) ([57a36f0](https://github.com/blairham/kind-compose-provider/commit/57a36f02bab16cdf1bbe1da4faabcf13113dc8f1))
+
+
+### Fixed
+
+* count only pods as refused when Chaos Mesh installs ([#33](https://github.com/blairham/kind-compose-provider/issues/33)) ([63b33c1](https://github.com/blairham/kind-compose-provider/commit/63b33c1b57c2cdb22de71d5146a73c6ac55cd3b6))
+* say why Chaos Mesh failed when the cluster refuses its privileged daemon ([#32](https://github.com/blairham/kind-compose-provider/issues/32)) ([f727bab](https://github.com/blairham/kind-compose-provider/commit/f727bab880bdb1ed4cf88c64240baabee7246e35))
+
 ## [0.4.0](https://github.com/blairham/kind-compose-provider/compare/v0.3.0...v0.4.0) (2026-12-17)
 
 
