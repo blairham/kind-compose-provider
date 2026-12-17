@@ -92,6 +92,37 @@ kubeconfig. The stand-ins, Chaos Mesh and the relay go with the vcluster; the ho
 run. A project that builds images needs `registry=` in either mode, since the vcluster is a `context:`
 target.
 
+### On EKS
+
+Use `context=` with the cluster's own Prometheus and, when only some nodes will do, a placement:
+
+```sh
+chaos-lab run -s CPUStressStaysReady --set component=api -provider kind-compose \
+  -provider-opt project-directory=. \
+  -provider-opt context=<kube context> \
+  -provider-opt prometheus-endpoint=<namespace>/<service>:<port> \
+  -provider-opt node-selector=<label>=<value>,kubernetes.io/arch=arm64 \
+  -provider-opt tolerations=<taint key>=<value>:NoSchedule
+```
+
+These passed on a shared EKS cluster, on a tainted pool of arm64 EC2 nodes, and left nothing of their runs on it:
+
+| Scenario | What was seen |
+|---|---|
+| `CPUStressStaysReady` | 0.00 to 1.00 cores, the container's limit, read from the cluster's own Prometheus |
+| `HardKillRecovery` | both replicas restarted in place |
+| `NetworkDelayIsVisible` | readiness slowed by the injected 250ms, and recovered |
+| `DiskFaultRecovery` | writes to redis on a PersistentVolume failed, and recovered |
+
+- **EC2 nodes only.** Chaos Mesh's daemon is privileged, which Fargate does not allow. Where Fargate profiles
+  could take the run's pods, name EC2 nodes with `node-selector`.
+- **Chaos Mesh's daemon runs on every node `node-selector` matches** (every node, without one), for as long as
+  the run.
+- **Images must already be where the cluster can pull them**, or the project needs `registry=`.
+
+Not run on EKS yet: `NetworkPartitionRecovery`, `DeclaredEnvironmentRecovery`, a `services` file, a project that
+builds images, and amd64 nodes. CI runs the scenarios on kind only.
+
 ## Options (`-provider-opt key=value`)
 
 | Key | |
