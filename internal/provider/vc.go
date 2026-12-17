@@ -78,7 +78,10 @@ func (p *Provider) vcluster() VCluster {
 }
 
 func spec(m *modeRecord, fromHost map[string]string) vcluster.Spec {
-	return vcluster.Spec{Name: m.Name, Namespace: m.Name, FromHost: fromHost, SyncServiceAccounts: m.PodIdentity}
+	return vcluster.Spec{
+		Name: m.Name, Namespace: m.Name, FromHost: fromHost, SyncServiceAccounts: m.PodIdentity,
+		NodeSelector: m.NodeSelector, Tolerations: m.Tolerations,
+	}
 }
 
 // promRelay is the Prometheus a run's vcluster reaches its host's through:

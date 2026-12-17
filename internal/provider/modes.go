@@ -101,6 +101,10 @@ type modeRecord struct {
 	// PodIdentity: the vcluster syncs ServiceAccounts to the host, and the
 	// run's Pod Identity associations are made there (podidentity.go).
 	PodIdentity bool `json:"podIdentity,omitempty"`
+	// NodeSelector and Tolerations place the vcluster and every pod it
+	// syncs (node-selector, tolerations).
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+	Tolerations  []string          `json:"tolerations,omitempty"`
 }
 
 // vc is the vcluster as a kube target: the run's kubeconfig and context.

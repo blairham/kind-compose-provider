@@ -102,13 +102,14 @@ type fakeVC struct {
 	host     *fake.Clientset
 	fromHost map[string]string
 	sync     bool // the last install synced ServiceAccounts to the host
+	spec     vcluster.Spec
 	calls    []string
 	closed   int
 }
 
 func (v *fakeVC) Install(ctx context.Context, h kindaws.Cluster, s vcluster.Spec) error {
 	v.calls = append(v.calls, "install "+s.Name+" on "+h.Context)
-	v.fromHost, v.sync = s.FromHost, s.SyncServiceAccounts
+	v.fromHost, v.sync, v.spec = s.FromHost, s.SyncServiceAccounts, s
 	_, err := v.host.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: s.Namespace}},
 		metav1.CreateOptions{})
 	return err
@@ -351,6 +352,24 @@ func TestRemoteModeUsesTheContext(t *testing.T) {
 	}
 }
 
+// A remote run is placed where the options say: its vcluster, and through
+// it every pod, on the labeled nodes, tolerating their taints.
+func TestRemoteModePlacesTheRun(t *testing.T) {
+	m := newModeTest(t, false)
+	if _, err := m.provision(map[string]string{
+		"context": "dev", "prometheus-endpoint": "obs/prom-server:9090",
+		"node-selector": "plane=perf, kubernetes.io/arch=arm64", "tolerations": "plane=perf:NoSchedule",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := m.vc.spec
+	if !maps.Equal(s.NodeSelector, map[string]string{"plane": "perf", "kubernetes.io/arch": "arm64"}) ||
+		!slices.Equal(s.Tolerations, []string{"plane=perf:NoSchedule"}) {
+		t.Errorf("vcluster placed by %v, tolerating %v", s.NodeSelector, s.Tolerations)
+	}
+	m.teardown(t)
+}
+
 // A context that does not answer stops the run before anything is created
 // or recorded.
 func TestRemoteModeRefusesAnUnreachableContext(t *testing.T) {
@@ -413,6 +432,13 @@ func TestModeOptionsConflict(t *testing.T) {
 		{"registry": "r"},
 		{"services": "kind-aws.yml"},
 		{"cluster": "Not_A_Name"},
+		{"node-selector": "plane=perf"},
+		{"tolerations": "plane=perf:NoSchedule"},
+		{"context": "dev", "node-selector": "plane"},
+		{"context": "dev", "node-selector": ","},
+		{"context": "dev", "tolerations": "plane=perf"},
+		{"context": "dev", "tolerations": "plane=perf:Never"},
+		{"context": "dev", "tolerations": "=perf:NoSchedule"},
 	} {
 		if _, err := parseOptions(opts, "/work"); err == nil {
 			t.Errorf("%v parsed", opts)
