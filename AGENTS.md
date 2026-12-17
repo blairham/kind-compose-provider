@@ -114,9 +114,14 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   association of the run's host namespace. kind-aws's webhook knows nothing of vclusters. The host's `kind-aws/s3`
   is copied into the vcluster so `AWS_ENDPOINT_URL_S3` resolves.
 - **Mode Teardown**: `kind-compose down` inside the vcluster when it can be reached (its images and
-  kind-compose's state are on this machine), then the vcluster and its host namespace (Helm uninstall
-  without waiting, then the namespace's deletion, waited for, which takes the volume claims Helm
-  leaves), then the context in the user's kubeconfig. The stand-ins go with the vcluster.
+  kind-compose's state are on this machine), then the context in the user's kubeconfig, then the vcluster
+  and its host namespace (Helm uninstall without waiting, then the namespace's deletion, waited for, which
+  takes the volume claims Helm leaves). The stand-ins go with the vcluster. The wait is last, and
+  `down` gets at most half of the time, because `Abandon` has 30 seconds and an EKS namespace takes a minute.
+- **A run that outlives its chaos-lab** (`internal/provider/abandon.go`): the SDK's parent watch calls
+  `Abandon` when chaos-lab was killed, which tears down the runs this process holds and tells nobody (the
+  pipes are dead). When the provider died too, or with `-keep`, the record is what is left, and the
+  `teardown` command works from it; a record's `pid` is how it tells a run still going.
 
 ## Conventions
 

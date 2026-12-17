@@ -92,6 +92,21 @@ kubeconfig. The stand-ins, Chaos Mesh and the relay go with the vcluster; the ho
 run. A project that builds images needs `registry=` in either mode, since the vcluster is a `context:`
 target.
 
+### When a run outlives its chaos-lab
+
+- **chaos-lab is killed** (`kill -9`, the OOM killer, a closed terminal): the provider notices within a second and
+  tears the run down by itself. It has 30 seconds; a namespace can take longer to go (about a minute on EKS), and then
+  the host finishes deleting it alone.
+- **The provider is killed too, or the run was kept** (`-keep`): nothing is torn down until you ask.
+
+`kind-compose-provider teardown` lists the runs this machine still has on record, and takes one down as chaos-lab
+would have, host namespace, volumes, cluster roles and kubeconfig context included:
+
+```sh
+kind-compose-provider teardown                    # list; changes nothing
+kind-compose-provider teardown chaos-0123456789   # tear it down
+```
+
 ### On EKS
 
 Use `context=` with the cluster's own Prometheus and, when only some nodes will do, a placement:
@@ -114,14 +129,22 @@ These passed on a shared EKS cluster, on a tainted pool of arm64 EC2 nodes, and 
 | `NetworkDelayIsVisible` | readiness slowed by the injected 250ms, and recovered |
 | `DiskFaultRecovery` | writes to redis on a PersistentVolume failed, and recovered |
 
+And on an untainted pool of small amd64 EC2 nodes (2 CPUs, 4 GiB), with the cluster's default gp3 volumes:
+
+| Scenario | What was seen |
+|---|---|
+| `HardKillRecovery` | restarted in place, 3 seconds after the kill |
+| `RedisRoundTrip` | through the ElastiCache stand-in at its AWS name, TLS and AUTH token (`services`) |
+| `KafkaRoundTrip` | through the MSK stand-in at its AWS broker names, TLS and SASL/SCRAM (`services`; needs a kind-aws after v0.6.0, whose brokers cannot write an EBS volume before that) |
+| `CPUStressStaysReady` | 0.00 to 0.75 cores, the container's limit |
+
 - **EC2 nodes only.** Chaos Mesh's daemon is privileged, which Fargate does not allow. Where Fargate profiles
   could take the run's pods, name EC2 nodes with `node-selector`.
 - **Chaos Mesh's daemon runs on every node `node-selector` matches** (every node, without one), for as long as
   the run.
 - **Images must already be where the cluster can pull them**, or the project needs `registry=`.
 
-Not run on EKS yet: `NetworkPartitionRecovery`, `DeclaredEnvironmentRecovery`, a `services` file, a project that
-builds images, and amd64 nodes. CI runs the scenarios on kind only.
+Not run on EKS yet: `NetworkPartitionRecovery`, `DeclaredEnvironmentRecovery` and a project that builds images. CI runs the scenarios on kind only.
 
 ## Options (`-provider-opt key=value`)
 

@@ -370,9 +370,16 @@ func (p *Provider) teardownMode(ctx context.Context, r *record, pr sdk.Progress)
 	m := r.Mode
 	var errs []error
 	if m.Port != 0 {
-		if err := p.connect(ctx, m, m.Port); err == nil && p.reachable(ctx, p.vc(m)) == nil {
+		// Bounded: a vcluster already on its way out has no kubeconfig to
+		// wait for.
+		dial, cancel := context.WithTimeout(ctx, reachTimeout)
+		err := p.connect(dial, m, m.Port)
+		cancel()
+		if err == nil && p.reachable(ctx, p.vc(m)) == nil {
 			pr.Step("kind-compose down -v " + m.Name)
-			errs = append(errs, p.kc(r.Bin).Down(ctx, r.Project, func(l string) { pr.Log("kind-compose", l) }))
+			down, cancel := half(ctx)
+			errs = append(errs, p.kc(r.Bin).Down(down, r.Project, func(l string) { pr.Log("kind-compose", l) }))
+			cancel()
 		} else {
 			pr.Step("vcluster " + m.Name + " cannot be reached: not running kind-compose down in it")
 		}
@@ -381,12 +388,14 @@ func (p *Provider) teardownMode(ctx context.Context, r *record, pr sdk.Progress)
 	if m.PodIdentity {
 		errs = append(errs, p.deleteAssociations(ctx, m, pr))
 	}
+	// Before the vcluster, whose namespace can outlast ctx: with the forward
+	// closed the context reaches nothing.
+	if m.Merged {
+		errs = append(errs, unmergeContext(vcContext(m.Name)))
+	}
 	pr.Step(fmt.Sprintf("deleting vcluster %s and namespace %s on %s", m.Name, m.Name, m.Host.Context))
 	if err := p.vcluster().Uninstall(ctx, m.Host, spec(m, nil)); err != nil {
 		return errors.Join(append(errs, err)...)
-	}
-	if m.Merged {
-		errs = append(errs, unmergeContext(vcContext(m.Name)))
 	}
 	return errors.Join(errs...)
 }
