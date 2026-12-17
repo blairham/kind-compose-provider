@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/blairham/kind-compose-provider/internal/addons"
 	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kc"
 )
@@ -43,6 +44,8 @@ type Provider struct {
 	KindCompose func(bin string) KindCompose
 	// EnsureChaosMesh installs Chaos Mesh; nil uses Helm's Go SDK.
 	EnsureChaosMesh func(ctx context.Context, c chaosmesh.Cluster, version, cacheDir string) (chaosmesh.Result, error)
+	// ApplyAddon applies Prometheus or metrics-server; nil applies for real.
+	ApplyAddon func(ctx context.Context, c addons.Cluster, a addons.Addon) error
 	// StateDir holds one record per provisioned run; CacheDir holds Helm's
 	// chart cache. New sets both under the user's directories.
 	StateDir, CacheDir string
@@ -91,12 +94,13 @@ func (p *Provider) ensure(ctx context.Context, c chaosmesh.Cluster, version stri
 	return chaosmesh.Ensure(ctx, c, version, filepath.Join(p.CacheDir, "helm"))
 }
 
-// Info implements provider.Provider. chaos-mesh is promised because a kind
-// environment gets it; chaos-lab's Target detects what is really there.
+// Info implements provider.Provider. chaos-mesh and container-usage are
+// promised because a kind environment gets Chaos Mesh and a Prometheus;
+// chaos-lab's Target detects what is really there.
 func (p *Provider) Info(context.Context) (*sdk.Info, error) {
 	return &sdk.Info{
 		Name: Name, Version: p.Version, CanProvision: true, CanAttach: true,
-		CapabilityNames: []string{chaos.CapChaosMesh},
+		CapabilityNames: []string{chaos.CapChaosMesh, chaos.CapContainerUsage},
 	}, nil
 }
 
@@ -168,7 +172,11 @@ func (p *Provider) Provision(
 	if err := p.chaosMesh(ctx, d, o, pr); err != nil {
 		return nil, err
 	}
-	return descriptor(d, o), nil
+	prom, err := p.addons(ctx, d, o, pr)
+	if err != nil {
+		return nil, err
+	}
+	return descriptor(d, o, prom), nil
 }
 
 // renderRig renders the environment a scenario declares into the run's compose
@@ -220,6 +228,41 @@ func (p *Provider) chaosMesh(ctx context.Context, d *kc.Description, o options, 
 	return nil
 }
 
+// addons applies Prometheus and metrics-server to a kind cluster, as the
+// options say, and returns the Prometheus endpoint for the descriptor: the
+// one the options name, else the one installed, else none. Like Chaos Mesh,
+// nothing is installed on a context target.
+func (p *Provider) addons(ctx context.Context, d *kc.Description, o options, pr sdk.Progress) (string, error) {
+	installProm := o.prometheus && o.promEndpoint == ""
+	if !installProm && !o.metricsSrv {
+		return o.promEndpoint, nil
+	}
+	if d.TargetType != kc.TargetTypeKind {
+		pr.Step("not installing Prometheus or metrics-server on " + d.Cluster + ": only on kind clusters")
+		return o.promEndpoint, nil
+	}
+	apply := p.ApplyAddon
+	if apply == nil {
+		apply = addons.Apply
+	}
+	c := addons.Cluster{Kubeconfig: d.Kubeconfig, Context: d.Context}
+	endpoint := o.promEndpoint
+	if installProm {
+		if err := apply(ctx, c, addons.Prometheus); err != nil {
+			return "", err
+		}
+		pr.Step("Prometheus on " + d.Context + ": " + addons.PrometheusEndpoint)
+		endpoint = addons.PrometheusEndpoint
+	}
+	if o.metricsSrv {
+		if err := apply(ctx, c, addons.MetricsServer); err != nil {
+			return "", err
+		}
+		pr.Step("metrics-server on " + d.Context)
+	}
+	return endpoint, nil
+}
+
 // Attach implements provider.Provider: describe a project that is already
 // running. Nothing is created, installed or torn down.
 func (p *Provider) Attach(ctx context.Context, opts map[string]string) (*sdk.Environment, error) {
@@ -244,7 +287,7 @@ func (p *Provider) Attach(ctx context.Context, opts map[string]string) (*sdk.Env
 	if err := checkServices(d, o); err != nil {
 		return nil, err
 	}
-	return descriptor(d, o), nil
+	return descriptor(d, o, o.promEndpoint), nil
 }
 
 // Teardown implements provider.Provider: `kind-compose down -v` of the run's
@@ -262,13 +305,16 @@ func (p *Provider) Teardown(ctx context.Context, req *sdk.TeardownRequest, pr sd
 }
 
 // descriptor turns kind-compose's description into chaos-lab's.
-func descriptor(d *kc.Description, o options) *sdk.Environment {
+func descriptor(d *kc.Description, o options, prometheus string) *sdk.Environment {
 	env := &sdk.Environment{
 		KubeContext: d.Context,
 		Kubeconfig:  d.Kubeconfig,
 		Namespace:   d.Namespace,
 		Label:       fmt.Sprintf("kind-compose %s on %s", d.Project, d.Cluster),
 		Components:  make(map[string]*sdk.Component, len(d.Services)),
+	}
+	if prometheus != "" {
+		env.Endpoints = map[string]string{chaos.EndpointPrometheus: prometheus}
 	}
 	for _, s := range d.Services {
 		c := &sdk.Component{

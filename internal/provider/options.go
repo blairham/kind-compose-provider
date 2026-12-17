@@ -22,8 +22,11 @@ const (
 	optBin          = "kind-compose"      // the kind-compose binary
 	optChaosMesh    = "chaos-mesh"        // install Chaos Mesh on kind: true (default) or false
 	optChaosMeshVer = "chaos-mesh-version"
-	prefReadyPath   = "ready-path." // ready-path.<service>=/path
-	prefHTTPPort    = "http-port."  // http-port.<service>=8080
+	optPrometheus   = "prometheus"          // install Prometheus on kind: true (default) or false
+	optPromEndpoint = "prometheus-endpoint" // a Prometheus to read instead: <ns>/<service>:<port> or a URL
+	optMetricsSrv   = "metrics-server"      // install metrics-server on kind: true or false (default)
+	prefReadyPath   = "ready-path."         // ready-path.<service>=/path
+	prefHTTPPort    = "http-port."          // http-port.<service>=8080
 )
 
 // options are a run's parsed provider options.
@@ -36,13 +39,22 @@ type options struct {
 	project      string
 	bin          string
 	chaosMeshVer string
+	promEndpoint string
 	files        []string
 	chaosMesh    bool
+	prometheus   bool
+	metricsSrv   bool
 }
 
 // parseOptions reads opts. Relative paths are resolved against base.
 func parseOptions(opts map[string]string, base string) (options, error) {
-	o := options{bin: "kind-compose", chaosMesh: true, readyPath: map[string]string{}, httpPort: map[string]int32{}}
+	o := options{
+		bin:        "kind-compose",
+		chaosMesh:  true,
+		prometheus: true,
+		readyPath:  map[string]string{},
+		httpPort:   map[string]int32{},
+	}
 	abs := func(p string) string {
 		if p == "" || filepath.IsAbs(p) {
 			return p
@@ -81,14 +93,16 @@ func (o *options) set(k, v string, abs func(string) string) error {
 		o.project = v
 	case optBin:
 		o.bin = v
-	case optChaosMesh:
+	case optChaosMesh, optPrometheus, optMetricsSrv:
 		b, err := strconv.ParseBool(v)
 		if err != nil {
 			return fmt.Errorf("provider option %s=%q: want true or false", k, v)
 		}
-		o.chaosMesh = b
+		*map[string]*bool{optChaosMesh: &o.chaosMesh, optPrometheus: &o.prometheus, optMetricsSrv: &o.metricsSrv}[k] = b
 	case optChaosMeshVer:
 		o.chaosMeshVer = v
+	case optPromEndpoint:
+		o.promEndpoint = v
 	default:
 		return o.setPerService(k, v)
 	}
