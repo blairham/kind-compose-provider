@@ -213,7 +213,7 @@ func TestNothingToNothing(t *testing.T) {
 				}
 			}
 			for i := 1; i < runs; i++ {
-				if !slices.Equal(got[0], got[i]) {
+				if !slices.Equal(repeatable(got[0]), repeatable(got[i])) {
 					t.Errorf("run %d's steps differ from run 1's:\nrun 1: %q\nrun %d: %q", i+1, got[0], i+1, got[i])
 				}
 			}

@@ -20,6 +20,19 @@ type inventory struct {
 // cluster's node and port-proxy containers, and its images all carry it.
 var runID = regexp.MustCompile(`chaos-[0-9a-f]{10}`)
 
+// measured is a number a scenario measured: "api uses 0.01 cores".
+var measured = regexp.MustCompile(`uses \d+(\.\d+)? cores`)
+
+// repeatable is a run's steps with what it measured left out: two runs must
+// do the same things, but they never read the same CPU to a hundredth.
+func repeatable(steps []string) []string {
+	out := make([]string, len(steps))
+	for i, l := range steps {
+		out[i] = measured.ReplaceAllString(l, "uses <n> cores")
+	}
+	return out
+}
+
 // leftovers is what appeared between before and after that a run made. The
 // machine is shared, so other work's containers and images come and go
 // during a run; only names carrying a run id, new dangling volumes, and the
@@ -77,5 +90,17 @@ func TestLeftoversSeesOnlyTheRunsOwn(t *testing.T) {
 	}
 	if got := leftovers(after, after); len(got) != 0 {
 		t.Errorf("nothing changed, but leftovers = %q", got)
+	}
+}
+
+func TestRepeatableIgnoresOnlyWhatWasMeasured(t *testing.T) {
+	a := repeatable([]string{"> api uses 0.01 cores before the stress", "> ready 200 on 10 checks under stress"})
+	b := repeatable([]string{"> api uses 0.02 cores before the stress", "> ready 200 on 10 checks under stress"})
+	if !slices.Equal(a, b) {
+		t.Errorf("two readings of one step differ: %q, %q", a, b)
+	}
+	c := repeatable([]string{"> api uses 0.02 cores before the stress", "> ready 200 on 9 checks under stress"})
+	if slices.Equal(b, c) {
+		t.Errorf("a different step compares equal: %q", c)
 	}
 }
