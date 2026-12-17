@@ -88,9 +88,20 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   (0.38.1, `loft-sh/vcluster-oss`).
   `node-selector` and `tolerations` place the run on a shared host: the control plane gets both as
   scheduling, the tolerations are enforced on every synced pod, and the selector limits the host nodes
-  the vcluster syncs, which is what makes vcluster add it to each synced pod (measured on 0.38.1). So a
-  DaemonSet inside (Chaos Mesh's daemon) covers only those nodes. Without them, a run lands wherever the
-  host's scheduler puts untolerated pods, which on a shared cluster is usually its system nodes.
+  the vcluster syncs, which is what makes vcluster add it to each synced pod (measured on 0.38.1). It also
+  syncs **every** node the selector matches, used or not, so a plain DaemonSet inside would cover them all.
+  Without them, a run lands wherever the host's scheduler puts untolerated pods, which on a shared cluster
+  is usually its system nodes.
+- **In a mode, Chaos Mesh's privileged daemon runs only on nodes holding the run's pods**
+  (`internal/provider/runnodes.go`, `chaosmesh.DaemonOnNamed`). It is installed on no node (a required
+  node-affinity term no node matches), and for as long as the provider holds the run it names each node a
+  pod of the run's namespace is assigned to (`chaosmesh.DaemonOn`: one `metadata.name` term per node,
+  never removed), and Provision waits for a ready daemon on each before handing the run over. Node names,
+  not a label: a vcluster hands a pod's node selector to the host as it is, and a label on a vcluster's
+  node is not on the host's, so the host never schedules it (measured). The DaemonSet controller replaces
+  the affinity of each pod with its own node-name term, which is all the host sees. `OnDelete`, so a node
+  named mid-run adds a daemon and restarts none. Chaos Mesh's own pods, the Prometheus relay and the
+  vcluster's DNS are not the run's.
 - **The vcluster's API is reached through the host's API server only.** The provider process holds a
   port-forward to the control plane pod for the run (`vcluster.Forward`, which opens a new connection
   when one drops, where client-go's forwarder would stop for good), writes the run's kubeconfig
