@@ -99,6 +99,12 @@ endpoint: chaos-lab reads container CPU and memory from it, and skips scenarios 
 without one. On a `context:` target nothing is installed; name that cluster's Prometheus with
 `prometheus-endpoint`. Like Chaos Mesh, both add-ons are applied idempotently and never removed.
 
+Under kind-compose's `isolation: vcluster`, Chaos Mesh goes inside the project's vcluster, but
+Prometheus and metrics-server go on the kind cluster under it, once for every project: inside a
+vcluster they would reach only its stand-in kubelets, which refuse. A small relay in the vcluster
+(`monitoring/prometheus:web`, forwarding to the host's Prometheus) is the endpoint chaos-lab reads.
+This needs a kind-compose whose `describe` reports the host cluster.
+
 Unknown keys, and per-service keys for services the project does not have, are errors.
 A scenario's own environment files take precedence over `config` and `file`, and so does an
 environment the scenario declares (its `RigSpec`), which the provider renders into a compose file for

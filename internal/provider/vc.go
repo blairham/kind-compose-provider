@@ -165,7 +165,11 @@ func (p *Provider) provisionMode(
 		if apply == nil {
 			apply = addons.Apply
 		}
-		if err := apply(ctx, addons.Cluster(p.vc(m)), addons.PrometheusRelay(relay.port)); err != nil {
+		if err := apply(
+			ctx,
+			addons.Cluster(p.vc(m)),
+			addons.PrometheusRelay("prometheus-host.monitoring.svc:"+relay.port),
+		); err != nil {
 			return "", nil, err
 		}
 		prom = addons.PrometheusEndpoint
