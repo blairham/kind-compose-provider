@@ -66,6 +66,26 @@ the stand-ins' CA, and its AUTH token) and the first MSK cluster at its real bro
 guarded open listener (SASL/SCRAM with the first `scramSecrets` user, else TLS, else plaintext), with
 `kafka.broker_map` naming the Service behind each broker. That setting needs chaos-lab after v0.4.0.
 
+**EKS Pod Identity.** The `services` file's `podIdentity:` entries are the run's Pod Identity associations
+(kind-aws.yml's shape: `serviceAccount`, `roleArn`, and grants such as `s3: {read: [...]}` or `rds: {connect:
+[...]}`). Each names a ServiceAccount in the run's namespace, where the project runs (the entry's `namespace:` is
+what the same file means on EKS and is not read here); give a service that ServiceAccount with kind-compose's
+`x-kind-compose: {serviceAccount: <name>}`. When the host has kind-aws's Pod Identity (a kind-aws cluster made by
+kind-aws after v0.4.0; a local host must have it), the provider:
+
+1. installs the run's vcluster with ServiceAccount sync to the host (`sync.toHost.serviceAccounts.enabled`), so each
+   synced pod runs as a host ServiceAccount of its own, `<name>-x-<run id>-x-<run id>` in the run's host namespace
+   (vcluster's naming, hashed past 63 characters), and copies the host's S3 stand-in (`kind-aws/s3`) into the
+   vcluster under the same name, so the `AWS_ENDPOINT_URL_S3` given to its pods resolves;
+2. creates each ServiceAccount in the vcluster, waits for it to reach the host, and associates the host one with
+   the entry's role and grants (`kind-aws pod-identity create -context <host> -f <entry>`), before the project is up,
+   so its pods get EKS's credentials from the start;
+3. at Teardown (also after a failed Provision), deletes every association made for the run's host namespace
+   (`kind-aws pod-identity list -namespace <run id>`, then `delete`).
+
+On a remote host without kind-aws's Pod Identity (EKS itself, or a plain cluster), the entries only give the
+services instance's static keys, as before; associating through the EKS API is not done yet.
+
 Teardown runs `kind-compose down` inside the vcluster (so its built images and kind-compose's state on
 this machine go), deletes the vcluster and its host namespace, and removes its context from your
 kubeconfig. The stand-ins, Chaos Mesh and the relay go with the vcluster; the host keeps nothing of the
@@ -90,7 +110,7 @@ target.
 | `cluster` | local mode: the kind-aws cluster that hosts each run's vcluster, created when missing |
 | `context`, `kubeconfig` | remote mode: the existing cluster that hosts each run's vcluster |
 | `registry` | either mode: where images the project builds are pushed for the vcluster to pull |
-| `services` | either mode: a kind-aws.yml whose `rds`, `elasticache` and `msk` stand-ins each run gets |
+| `services` | either mode: a kind-aws.yml whose `rds`, `elasticache` and `msk` stand-ins each run gets, and whose `podIdentity` entries are its Pod Identity associations on a kind-aws host |
 | `kind-aws` | the kind-aws binary (default: on PATH) |
 
 On kind the provider installs a pinned Prometheus (v3.17.0, server only, in namespace `monitoring`)

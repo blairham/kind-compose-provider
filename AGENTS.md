@@ -28,7 +28,8 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 - `internal/chaosmesh/`: the pinned Chaos Mesh install through Helm's Go SDK.
 - `internal/addons/`: the pinned Prometheus and metrics-server manifests, and the Prometheus relay a
   vcluster reaches its host's Prometheus through, server-side applied.
-- `internal/kindaws/`: the kind-aws CLI (`create`, `kubeconfig`, `services install`/`uninstall`).
+- `internal/kindaws/`: the kind-aws CLI (`create`, `kubeconfig`, `services install`/`uninstall`,
+  `pod-identity create`/`delete`/`list`).
   Never kind-aws's code.
 - `internal/vcluster/`: a run's vcluster through Helm's Go SDK, and the port-forward to its API.
 - `internal/services/`: chaos-lab's `redis` and `kafka` endpoints from a kind-aws services config and
@@ -91,6 +92,14 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   ports, TLS and credentials; the instance's state ConfigMap (`kind-aws-services`) maps each AWS name
   to its Service, and its `kind-aws-ca` Secret holds the CA. MSK's brokers are handed over at their AWS
   names with `kafka.broker_map` (chaos-lab after v0.4.0).
+- **Pod Identity mirrors EKS** (`internal/provider/podidentity.go`): the services file's `podIdentity:` entries are
+  the run's associations, each a ServiceAccount in the run's namespace. On a host with kind-aws's Pod Identity
+  (checked with `kind-aws pod-identity list`; a local host must have it) the vcluster syncs ServiceAccounts to the
+  host, the provider creates each ServiceAccount in the vcluster, waits for its host copy
+  (`vcluster.HostName`, vcluster 0.38.1's naming, measured), and associates that with `kind-aws pod-identity create
+  -f`, before `up`. The record's `podIdentity` is set before the vcluster, and Teardown deletes every runtime
+  association of the run's host namespace. kind-aws's webhook knows nothing of vclusters. The host's `kind-aws/s3`
+  is copied into the vcluster so `AWS_ENDPOINT_URL_S3` resolves.
 - **Mode Teardown**: `kind-compose down` inside the vcluster when it can be reached (its images and
   kind-compose's state are on this machine), then the vcluster and its host namespace (Helm uninstall
   without waiting, then the namespace's deletion, waited for, which takes the volume claims Helm

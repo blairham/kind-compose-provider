@@ -78,7 +78,7 @@ func (p *Provider) vcluster() VCluster {
 }
 
 func spec(m *modeRecord, fromHost map[string]string) vcluster.Spec {
-	return vcluster.Spec{Name: m.Name, Namespace: m.Name, FromHost: fromHost}
+	return vcluster.Spec{Name: m.Name, Namespace: m.Name, FromHost: fromHost, SyncServiceAccounts: m.PodIdentity}
 }
 
 // promRelay is the Prometheus a run's vcluster reaches its host's through:
@@ -149,8 +149,28 @@ func (p *Provider) provisionMode(
 	if relay != nil {
 		fromHost = relay.fromHost
 	}
+	associations, err := p.podIdentityPlan(ctx, m, o, pr)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(associations) > 0 {
+		// Recorded before the vcluster: Teardown deletes the run's
+		// associations whatever stage Provision stopped at.
+		m.PodIdentity = true
+		if fromHost, err = p.hostS3(ctx, m, fromHost); err != nil {
+			return "", nil, err
+		}
+		if err := p.saveRecord(runID, *rec); err != nil {
+			return "", nil, err
+		}
+	}
 	if err := p.standUp(ctx, runID, rec, fromHost, pr); err != nil {
 		return "", nil, err
+	}
+	if len(associations) > 0 {
+		if err := p.createAssociations(ctx, runID, m, associations, pr); err != nil {
+			return "", nil, err
+		}
 	}
 	if o.chaosMesh {
 		res, err := p.ensure(ctx, chaosmesh.Cluster(p.vc(m)), o.chaosMeshVer)
@@ -355,6 +375,9 @@ func (p *Provider) teardownMode(ctx context.Context, r *record, pr sdk.Progress)
 		}
 	}
 	p.disconnect(m.Name)
+	if m.PodIdentity {
+		errs = append(errs, p.deleteAssociations(ctx, m, pr))
+	}
 	pr.Step(fmt.Sprintf("deleting vcluster %s and namespace %s on %s", m.Name, m.Name, m.Host.Context))
 	if err := p.vcluster().Uninstall(ctx, m.Host, spec(m, nil)); err != nil {
 		return errors.Join(append(errs, err)...)

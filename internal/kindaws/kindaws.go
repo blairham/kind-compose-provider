@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package kindaws runs the kind-aws command line: create (a shared cluster
-// for the local mode), kubeconfig, and the services layer's install and
+// for the local mode), kubeconfig, the services layer's install and
 // uninstall (the RDS, ElastiCache and MSK stand-ins, as an instance in a
-// namespace). Like kind-compose, the CLI is the whole interface; kind-aws's
+// namespace), and Pod Identity associations (pod-identity create, delete,
+// list). Like kind-compose, the CLI is the whole interface; kind-aws's
 // packages are its own.
 package kindaws
 
@@ -12,6 +13,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -75,6 +78,65 @@ func (c CLI) ServicesInstall(ctx context.Context, cl Cluster, namespace, file st
 func (c CLI) ServicesUninstall(ctx context.Context, cl Cluster, namespace string, line func(string)) error {
 	args := append([]string{"services", "uninstall"}, cl.args()...)
 	return c.stream(ctx, line, append(args, "-namespace", namespace)...)
+}
+
+// Association is a Pod Identity association as kind-aws pod-identity list
+// -json describes it (the EKS API's shape).
+type Association struct {
+	Namespace      string `json:"namespace"`
+	ServiceAccount string `json:"serviceAccount"`
+	RoleARN        string `json:"roleArn"`
+	AssociationID  string `json:"associationId"`
+	Runtime        bool   `json:"runtime"`
+}
+
+// podIdentity is kind-aws's Pod Identity command.
+const podIdentity = "pod-identity"
+
+// ErrNoPodIdentity is a cluster without kind-aws's Pod Identity: not one
+// kind-aws create made (EKS, a plain cluster), or one an older kind-aws
+// installed.
+var ErrNoPodIdentity = errors.New("no kind-aws Pod Identity")
+
+// PodIdentityList is `kind-aws pod-identity list -json`, only namespace's
+// associations unless it is empty. A cluster without kind-aws's Pod
+// Identity is ErrNoPodIdentity, wrapped with what kind-aws said.
+func (c CLI) PodIdentityList(ctx context.Context, cl Cluster, namespace string) ([]Association, error) {
+	args := append([]string{podIdentity, "list"}, cl.args()...)
+	args = append(args, "-json")
+	if namespace != "" {
+		args = append(args, "-namespace", namespace)
+	}
+	var out, errb bytes.Buffer
+	cmd := exec.CommandContext(ctx, c.Bin, args...) //nolint:gosec // the configured kind-aws binary
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errb.String())
+		if strings.Contains(msg, ErrNoPodIdentity.Error()) {
+			return nil, fmt.Errorf("%w: %s", ErrNoPodIdentity, msg)
+		}
+		return nil, fmt.Errorf("kind-aws %s: %w: %s", strings.Join(args, " "), err, msg)
+	}
+	var list struct {
+		Associations []Association `json:"associations"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &list); err != nil {
+		return nil, fmt.Errorf("kind-aws pod-identity list: %w", err)
+	}
+	return list.Associations, nil
+}
+
+// PodIdentityCreate is `kind-aws pod-identity create -f <file>`: the one
+// association the file declares, in kind-aws.yml's podIdentity: shape.
+func (c CLI) PodIdentityCreate(ctx context.Context, cl Cluster, file string, line func(string)) error {
+	args := append([]string{podIdentity, "create"}, cl.args()...)
+	return c.stream(ctx, line, append(args, "-f", file)...)
+}
+
+// PodIdentityDelete is `kind-aws pod-identity delete -association-id <id>`.
+func (c CLI) PodIdentityDelete(ctx context.Context, cl Cluster, id string, line func(string)) error {
+	args := append([]string{podIdentity, "delete"}, cl.args()...)
+	return c.stream(ctx, line, append(args, "-association-id", id)...)
 }
 
 // stream runs kind-aws, handing every line of its output to line, and
