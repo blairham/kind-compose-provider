@@ -25,6 +25,7 @@ import (
 	rcommon "helm.sh/helm/v4/pkg/release/common"
 	rv1 "helm.sh/helm/v4/pkg/release/v1"
 	"helm.sh/helm/v4/pkg/storage/driver"
+	"k8s.io/client-go/kubernetes"
 )
 
 // The pinned install. The values are kind's: containerd, at its socket.
@@ -99,11 +100,21 @@ func Ensure(ctx context.Context, c Cluster, version, cacheDir string) (Result, e
 	if err != nil {
 		return "", err
 	}
+	cs, err := clientFor(settings)
+	if err != nil {
+		return "", fmt.Errorf("chaos-mesh: client for %s: %w", c.Context, err)
+	}
+	// A refused pod never starts, so the wait would run out its timeout and
+	// say nothing of why: watch for a refusal and stop at the first one.
+	run, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go watchRefusals(run, cancel, cs, Namespace)
 	if !exists {
 		in := action.NewInstall(cfg)
 		in.ReleaseName, in.Namespace, in.CreateNamespace = Release, Namespace, true
 		in.WaitStrategy, in.Timeout = kube.StatusWatcherStrategy, timeout
-		if _, err := in.RunWithContext(ctx, ch, values()); err != nil {
+		if _, err := in.RunWithContext(run, ch, values()); err != nil {
+			err = explain(ctx, run, cs, err)
 			return "", fmt.Errorf("chaos-mesh %s: install on %s: %w", version, c.Context, err)
 		}
 		return Installed, nil
@@ -116,7 +127,8 @@ func Ensure(ctx context.Context, c Cluster, version, cacheDir string) (Result, e
 	up := action.NewUpgrade(cfg)
 	up.Namespace = Namespace
 	up.WaitStrategy, up.Timeout = kube.StatusWatcherStrategy, timeout
-	if _, err := up.RunWithContext(ctx, Release, ch, values()); err != nil {
+	if _, err := up.RunWithContext(run, Release, ch, values()); err != nil {
+		err = explain(ctx, run, cs, err)
 		return "", fmt.Errorf("chaos-mesh %s: upgrade on %s: %w", version, c.Context, err)
 	}
 	return Upgraded, nil
@@ -182,4 +194,12 @@ func applyCRDs(cfg *action.Configuration, ch ci.Charter) error {
 		return err
 	}
 	return w.Wait(all, time.Minute)
+}
+
+func clientFor(settings *cli.EnvSettings) (kubernetes.Interface, error) {
+	rc, err := settings.RESTClientGetter().ToRESTConfig()
+	if err != nil {
+		return nil, err
+	}
+	return kubernetes.NewForConfig(rc)
 }
