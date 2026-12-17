@@ -31,7 +31,16 @@ For each run it:
 | `kind-compose` | the kind-compose binary (default: on PATH) |
 | `chaos-mesh` | `false` to skip installing Chaos Mesh on kind (default `true`) |
 | `chaos-mesh-version` | the chart version (default 2.8.10) |
+| `prometheus` | `false` to skip installing Prometheus on kind (default `true`) |
+| `prometheus-endpoint` | a Prometheus to read instead, `<namespace>/<service>:<port>` or a URL; nothing is installed |
+| `metrics-server` | `true` to install metrics-server on kind, for `kubectl top` (default `false`) |
 | `ready-path.<service>`, `http-port.<service>` | what chaos-lab's HTTP primitives use |
+
+On kind the provider installs a pinned Prometheus (v3.17.0, server only, in namespace `monitoring`)
+that scrapes the kubelets' cAdvisor metrics every 5s, and names it as the environment's `prometheus`
+endpoint: chaos-lab reads container CPU and memory from it, and skips scenarios that need them
+without one. On a `context:` target nothing is installed; name that cluster's Prometheus with
+`prometheus-endpoint`. Like Chaos Mesh, both add-ons are applied idempotently and never removed.
 
 Unknown keys, and per-service keys for services the project does not have, are errors.
 A scenario's own environment files take precedence over `config` and `file`, and so does an

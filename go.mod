@@ -3,12 +3,14 @@ module github.com/blairham/kind-compose-provider
 go 1.27.5
 
 require (
-	github.com/blairham/chaos-lab v0.1.0
+	github.com/blairham/chaos-lab v0.3.0
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/hashicorp/cli v1.1.7
 	github.com/jessevdk/go-flags v1.6.1
 	google.golang.org/grpc v1.85.0
 	helm.sh/helm/v4 v4.2.1
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 )
 
 require (
@@ -129,10 +131,8 @@ require (
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	k8s.io/api v0.37.4 // indirect
 	k8s.io/apiextensions-apiserver v0.36.1 // indirect
-	k8s.io/apimachinery v0.37.4 // indirect
 	k8s.io/apiserver v0.36.1 // indirect
 	k8s.io/cli-runtime v0.36.1 // indirect
-	k8s.io/client-go v0.37.4 // indirect
 	k8s.io/component-base v0.36.1 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad // indirect

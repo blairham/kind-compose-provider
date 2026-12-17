@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/blairham/kind-compose-provider/internal/addons"
 	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kc"
 )
@@ -70,10 +72,22 @@ func description(targetType string) *kc.Description {
 // newTest returns a provider over a fake kind-compose, counting Chaos Mesh
 // installs.
 func newTest(t *testing.T, d *kc.Description) (*Provider, *fakeKC, *[]chaosmesh.Cluster) {
+	p, f, installs, _ := newTestAddons(t, d)
+	return p, f, installs
+}
+
+// newTestAddons is newTest that also records the add-ons applied, as
+// "<name> on <context>".
+func newTestAddons(t *testing.T, d *kc.Description) (*Provider, *fakeKC, *[]chaosmesh.Cluster, *[]string) {
 	t.Helper()
 	f := &fakeKC{desc: d}
 	var installs []chaosmesh.Cluster
+	var applied []string
 	p := &Provider{
+		ApplyAddon: func(_ context.Context, c addons.Cluster, a addons.Addon) error {
+			applied = append(applied, a.Name+" on "+c.Context)
+			return nil
+		},
 		StateDir: t.TempDir(), CacheDir: t.TempDir(),
 		KindCompose: func(bin string) KindCompose { f.bins = append(f.bins, bin); return f },
 		EnsureChaosMesh: func(_ context.Context, c chaosmesh.Cluster, _, _ string) (chaosmesh.Result, error) {
@@ -81,7 +95,7 @@ func newTest(t *testing.T, d *kc.Description) (*Provider, *fakeKC, *[]chaosmesh.
 			return chaosmesh.Installed, nil
 		},
 	}
-	return p, f, &installs
+	return p, f, &installs, &applied
 }
 
 func provision(p *Provider, opts map[string]string, files ...string) (*sdk.Environment, *progress, error) {
@@ -146,6 +160,72 @@ func TestProvisionChaosMeshCanBeTurnedOff(t *testing.T) {
 	}
 	if len(*installs) != 0 {
 		t.Fatalf("chaos-mesh=false still installed: %+v", *installs)
+	}
+}
+
+func TestProvisionAddsPrometheusOnKind(t *testing.T) {
+	cases := []struct {
+		opts     map[string]string
+		name     string
+		target   string
+		endpoint string
+		applied  []string
+	}{
+		{
+			name: "default", target: "kind",
+			applied:  []string{"Prometheus on kind-chaos-lab"},
+			endpoint: "monitoring/prometheus:web",
+		},
+		{
+			name: "and metrics-server", target: "kind",
+			opts:     map[string]string{"metrics-server": "true"},
+			applied:  []string{"Prometheus on kind-chaos-lab", "metrics-server on kind-chaos-lab"},
+			endpoint: "monitoring/prometheus:web",
+		},
+		{
+			name: "turned off", target: "kind",
+			opts: map[string]string{"prometheus": "false"},
+		},
+		{
+			name: "one the options name", target: "kind",
+			opts:     map[string]string{"prometheus-endpoint": "obs/prom:9090"},
+			endpoint: "obs/prom:9090",
+		},
+		{
+			name: "never on a context target", target: "context",
+			opts: map[string]string{"metrics-server": "true"},
+		},
+		{
+			name: "a context target's own", target: "context",
+			opts:     map[string]string{"prometheus-endpoint": "http://prom:9090"},
+			endpoint: "http://prom:9090",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, _, _, applied := newTestAddons(t, description(c.target))
+			opts := map[string]string{"project-directory": "/env"}
+			maps.Copy(opts, c.opts)
+			env, _, err := provision(p, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(*applied, c.applied) {
+				t.Errorf("applied %v, want %v", *applied, c.applied)
+			}
+			if got := env.GetEndpoints()["prometheus"]; got != c.endpoint {
+				t.Errorf("prometheus endpoint %q, want %q", got, c.endpoint)
+			}
+		})
+	}
+}
+
+func TestProvisionFailsWhenPrometheusDoesNot(t *testing.T) {
+	p, _, _ := newTest(t, description("kind"))
+	p.ApplyAddon = func(context.Context, addons.Cluster, addons.Addon) error { return errors.New("not ready") }
+	if _, _, err := provision(p, map[string]string{"project-directory": "/env"}); err == nil ||
+		!strings.Contains(err.Error(), "not ready") {
+		t.Fatalf("err = %v, want the add-on's failure", err)
 	}
 }
 

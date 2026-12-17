@@ -26,6 +26,7 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 - `internal/provider/`: the four calls, options, and per-run records.
 - `internal/kc/`: the kind-compose CLI (`up`, `down`, `describe`). Never kind-compose's code.
 - `internal/chaosmesh/`: the pinned Chaos Mesh install through Helm's Go SDK.
+- `internal/addons/`: the pinned Prometheus and metrics-server manifests, server-side applied.
 - `e2e/`: the end-to-end test, built only with `-tags e2e`.
 
 ## Design decisions
@@ -43,6 +44,13 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   `kind`; never on a `context:` target, whose owner decides. Never uninstalled. Idempotent: the
   pinned version already deployed is left alone. Helm's cache is the provider's own
   (`$XDG_CACHE_HOME/kind-compose-provider/helm`), never the user's Helm config.
+- **Prometheus on kind, by default.** chaos-lab reads container CPU and memory from the
+  environment's `prometheus` endpoint, so on a `kind` target the provider applies a pinned
+  Prometheus (`internal/addons/prometheus.yaml`: server only, cAdvisor every 5s, two hours in
+  memory) and names `monitoring/prometheus:web`. `prometheus-endpoint` names another one instead,
+  and is the only way on a `context:` target. metrics-server (pinned v0.9.1, plus
+  `--kubelet-insecure-tls` for kind's self-signed kubelets) is opt-in: chaos-lab does not read it.
+  Same rules as Chaos Mesh: only on kind, applied without forcing, never removed.
 - **Options are strict.** An unknown key, or a per-service key for a service the project does not
   have, is an error.
 - **A declared environment is rendered, not written by hand.** A scenario's own environment files
