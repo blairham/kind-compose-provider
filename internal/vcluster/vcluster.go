@@ -12,6 +12,8 @@ package vcluster
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -57,6 +59,11 @@ type Spec struct {
 	// host namespace. The provider uses the run id for both.
 	Name, Namespace string
 	Version         string
+	// SyncServiceAccounts syncs the vcluster's ServiceAccounts to the host
+	// (sync.toHost.serviceAccounts), so a synced pod runs as a host
+	// ServiceAccount of its own (HostName) rather than the shared
+	// vc-workload-<name>: what a host Pod Identity association matches.
+	SyncServiceAccounts bool
 }
 
 func (s Spec) values() map[string]any {
@@ -64,6 +71,11 @@ func (s Spec) values() map[string]any {
 		"controlPlane": map[string]any{
 			"statefulSet": map[string]any{"image": map[string]any{"repository": image}},
 		},
+	}
+	if s.SyncServiceAccounts {
+		v["sync"] = map[string]any{
+			"toHost": map[string]any{"serviceAccounts": map[string]any{"enabled": true}},
+		}
 	}
 	if len(s.FromHost) > 0 {
 		from := make([]any, 0, len(s.FromHost))
@@ -73,6 +85,19 @@ func (s Spec) values() map[string]any {
 		v["networking"] = map[string]any{"replicateServices": map[string]any{"fromHost": from}}
 	}
 	return v
+}
+
+// HostName is the name vcluster gives a namespaced object it syncs to its
+// host namespace: <name>-x-<namespace>-x-<vcluster>, or, over 63
+// characters, its first 52, a dash and the first 10 hex digits of the full
+// name's SHA-256 (vcluster's translate.SafeConcatName, measured on 0.38.1).
+func HostName(name, namespace, vcluster string) string {
+	full := name + "-x-" + namespace + "-x-" + vcluster
+	if len(full) <= 63 {
+		return full
+	}
+	sum := sha256.Sum256([]byte(full))
+	return full[:52] + "-" + hex.EncodeToString(sum[:])[:10]
 }
 
 func settings(h Host, ns, cacheDir string) (*cli.EnvSettings, error) {

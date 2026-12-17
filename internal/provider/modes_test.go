@@ -15,6 +15,7 @@ import (
 
 	sdk "github.com/blairham/chaos-lab/sdk/go/provider"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -31,11 +32,15 @@ import (
 // services install leaves an instance in the fake cluster as kind-aws does
 // (its namespace, state and CA), and uninstall removes it.
 type fakeKindAWS struct {
-	cs         *fake.Clientset
-	installErr error
-	kubeconfig string
-	calls      []string
-	created    bool
+	cs           *fake.Clientset
+	installErr   error
+	noPI         bool                  // the host has no kind-aws Pod Identity
+	associations []kindaws.Association // the host's
+	created      []string              // the files pod-identity create was given
+	ids          int
+	kubeconfig   string
+	calls        []string
+	exists       bool
 }
 
 func (f *fakeKindAWS) Create(_ context.Context, config string, _ func(string)) error {
@@ -43,7 +48,7 @@ func (f *fakeKindAWS) Create(_ context.Context, config string, _ func(string)) e
 		return err
 	}
 	f.calls = append(f.calls, "create "+filepath.Base(config))
-	f.created = true
+	f.exists = true
 	return nil
 }
 
@@ -53,7 +58,7 @@ func (f *fakeKindAWS) ServicesInstall(ctx context.Context, c kindaws.Cluster, ns
 	f.calls = append(f.calls, "install "+c.Context+" "+ns+" "+filepath.Base(file))
 	_, err := f.cs.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}},
 		metav1.CreateOptions{})
-	if err != nil {
+	if err != nil && !apierrors.IsAlreadyExists(err) { // kind-aws creates it when missing
 		return err
 	}
 	if f.installErr != nil {
@@ -96,13 +101,14 @@ msk:
 type fakeVC struct {
 	host     *fake.Clientset
 	fromHost map[string]string
+	sync     bool // the last install synced ServiceAccounts to the host
 	calls    []string
 	closed   int
 }
 
 func (v *fakeVC) Install(ctx context.Context, h kindaws.Cluster, s vcluster.Spec) error {
 	v.calls = append(v.calls, "install "+s.Name+" on "+h.Context)
-	v.fromHost = s.FromHost
+	v.fromHost, v.sync = s.FromHost, s.SyncServiceAccounts
 	_, err := v.host.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: s.Namespace}},
 		metav1.CreateOptions{})
 	return err
@@ -173,7 +179,7 @@ func newModeTest(t *testing.T, existing bool) *modeTest {
 	}
 	t.Setenv("KUBECONFIG", m.user)
 	inner := fake.NewClientset()
-	m.ka = &fakeKindAWS{cs: inner, kubeconfig: filepath.Join(m.work, "kubeconfig"), created: existing}
+	m.ka = &fakeKindAWS{cs: inner, kubeconfig: filepath.Join(m.work, "kubeconfig"), exists: existing}
 	m.vc = &fakeVC{host: fake.NewClientset()}
 	p.KindAWS = func(string) KindAWS { return m.ka }
 	p.VClusters = m.vc
@@ -181,7 +187,7 @@ func newModeTest(t *testing.T, existing bool) *modeTest {
 		switch {
 		case c.Context == "vcluster-chaos-abc":
 			return inner, nil
-		case c.Context == "kind-lab-aws" && !m.ka.created:
+		case c.Context == "kind-lab-aws" && !m.ka.exists:
 			return nil, errors.New("no such cluster")
 		}
 		return m.vc.host, nil
@@ -191,8 +197,12 @@ func newModeTest(t *testing.T, existing bool) *modeTest {
 
 func (m *modeTest) provision(opts map[string]string) (*sdk.Environment, error) {
 	opts["project-directory"] = "."
-	return m.p.Provision(context.Background(), &sdk.ProvisionRequest{RunId: "chaos-abc", WorkDir: m.work, Options: opts},
-		&progress{})
+	return m.p.Provision(context.Background(), provisionRequest(m, opts), &progress{})
+}
+
+func provisionRequest(m *modeTest, opts map[string]string) *sdk.ProvisionRequest {
+	opts["project-directory"] = "."
+	return &sdk.ProvisionRequest{RunId: "chaos-abc", WorkDir: m.work, Options: opts}
 }
 
 func (m *modeTest) teardown(t *testing.T) {

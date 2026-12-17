@@ -44,6 +44,9 @@ type KindAWS interface {
 	Kubeconfig(ctx context.Context, config string) (string, error)
 	ServicesInstall(ctx context.Context, c kindaws.Cluster, namespace, file string, line func(string)) error
 	ServicesUninstall(ctx context.Context, c kindaws.Cluster, namespace string, line func(string)) error
+	PodIdentityList(ctx context.Context, c kindaws.Cluster, namespace string) ([]kindaws.Association, error)
+	PodIdentityCreate(ctx context.Context, c kindaws.Cluster, file string, line func(string)) error
+	PodIdentityDelete(ctx context.Context, c kindaws.Cluster, id string, line func(string)) error
 }
 
 func (p *Provider) kindAWS(bin string) KindAWS {
@@ -95,6 +98,9 @@ type modeRecord struct {
 	Port     int             `json:"port"`     // its API's local forward
 	Services bool            `json:"services"` // kind-aws's stand-ins installed in it
 	Merged   bool            `json:"merged"`   // its context is in the user's kubeconfig
+	// PodIdentity: the vcluster syncs ServiceAccounts to the host, and the
+	// run's Pod Identity associations are made there (podidentity.go).
+	PodIdentity bool `json:"podIdentity,omitempty"`
 }
 
 // vc is the vcluster as a kube target: the run's kubeconfig and context.

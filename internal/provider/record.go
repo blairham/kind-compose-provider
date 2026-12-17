@@ -50,7 +50,7 @@ func (p *Provider) runFile(runID, suffix string) (string, error) {
 }
 
 // runFileSuffixes are every file of a run's beside its record.
-var runFileSuffixes = []string{".compose.yaml", ".kind-compose.yml", ".kubeconfig"}
+var runFileSuffixes = []string{".compose.yaml", ".kind-compose.yml", ".kubeconfig", podIdentityFile}
 
 func (p *Provider) saveRecord(runID string, r record) error {
 	path, err := p.recordPath(runID)
