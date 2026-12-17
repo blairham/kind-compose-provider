@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/blairham/kind-compose-provider/compare/v0.3.0...v0.4.0) (2026-12-17)
+
+
+### Added
+
+* local and remote run modes, each run in its own vcluster ([#24](https://github.com/blairham/kind-compose-provider/issues/24)) ([34b848d](https://github.com/blairham/kind-compose-provider/commit/34b848d1cf6b53b8bf35f04efcec46b726c6b067)), closes [#22](https://github.com/blairham/kind-compose-provider/issues/22)
+* under a vcluster, Prometheus runs on the host with a relay inside ([#25](https://github.com/blairham/kind-compose-provider/issues/25)) ([0a84970](https://github.com/blairham/kind-compose-provider/commit/0a84970376e22d7aa075f94ef54ff6a1fa633693))
+
 ## [0.3.0](https://github.com/blairham/kind-compose-provider/compare/v0.2.0...v0.3.0) (2026-12-17)
 
 
