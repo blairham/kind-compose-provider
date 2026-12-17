@@ -6,6 +6,7 @@ package provider
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,12 @@ const (
 	optPrometheus   = "prometheus"          // install Prometheus on kind: true (default) or false
 	optPromEndpoint = "prometheus-endpoint" // a Prometheus to read instead: <ns>/<service>:<port> or a URL
 	optMetricsSrv   = "metrics-server"      // install metrics-server on kind: true or false (default)
+	optCluster      = "cluster"             // local mode: the kind-aws cluster, created when missing
+	optContext      = "context"             // remote mode: an existing cluster's kube context
+	optKubeconfig   = "kubeconfig"          // remote mode: the kubeconfig holding context
+	optRegistry     = "registry"            // remote mode: where images built for the cluster are pushed
+	optServices     = "services"            // a kind-aws services config: its stand-ins, per run
+	optKindAWS      = "kind-aws"            // the kind-aws binary
 	prefReadyPath   = "ready-path."         // ready-path.<service>=/path
 	prefHTTPPort    = "http-port."          // http-port.<service>=8080
 )
@@ -40,6 +47,12 @@ type options struct {
 	bin          string
 	chaosMeshVer string
 	promEndpoint string
+	cluster      string
+	context      string
+	kubeconfig   string
+	registry     string
+	services     string
+	kindAWS      string
 	files        []string
 	chaosMesh    bool
 	prometheus   bool
@@ -50,6 +63,7 @@ type options struct {
 func parseOptions(opts map[string]string, base string) (options, error) {
 	o := options{
 		bin:        "kind-compose",
+		kindAWS:    "kind-aws",
 		chaosMesh:  true,
 		prometheus: true,
 		readyPath:  map[string]string{},
@@ -71,8 +85,38 @@ func parseOptions(opts map[string]string, base string) (options, error) {
 			return o, err
 		}
 	}
-	return o, nil
+	return o, o.checkMode()
 }
+
+// checkMode refuses options that contradict each other: a run goes to a
+// kind-aws cluster (cluster), an existing cluster (context), or wherever
+// kind-compose.yml's target says, never two of them.
+func (o options) checkMode() error {
+	switch {
+	case o.cluster != "" && o.context != "":
+		return fmt.Errorf("provider options %s and %s: pick one (local: %s, remote: %s)",
+			optCluster, optContext, optCluster, optContext)
+	case (o.cluster != "" || o.context != "") && o.target != "":
+		return fmt.Errorf("provider option %s chooses a kind-compose.yml target; %s and %s choose the cluster themselves",
+			optTarget, optCluster, optContext)
+	case o.context == "" && (o.kubeconfig != "" || o.registry != ""):
+		return fmt.Errorf("provider options %s and %s go with %s", optKubeconfig, optRegistry, optContext)
+	case o.services != "" && o.cluster == "" && o.context == "":
+		return fmt.Errorf("provider option %s needs %s or %s: the stand-ins go into the run's namespace on that cluster",
+			optServices, optCluster, optContext)
+	case o.cluster != "" && !clusterName.MatchString(o.cluster):
+		return fmt.Errorf("provider option %s=%q: want a kind cluster name (lowercase letters, digits and dashes)",
+			optCluster, o.cluster)
+	}
+	return nil
+}
+
+// clusterName is a kind cluster name kind-aws accepts.
+var clusterName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$`)
+
+// mode reports whether the provider chooses the cluster (local or remote)
+// rather than kind-compose.yml.
+func (o options) mode() bool { return o.cluster != "" || o.context != "" }
 
 // set applies one option.
 func (o *options) set(k, v string, abs func(string) string) error {
@@ -103,6 +147,18 @@ func (o *options) set(k, v string, abs func(string) string) error {
 		o.chaosMeshVer = v
 	case optPromEndpoint:
 		o.promEndpoint = v
+	case optCluster:
+		o.cluster = v
+	case optContext:
+		o.context = v
+	case optKubeconfig:
+		o.kubeconfig = abs(v)
+	case optRegistry:
+		o.registry = v
+	case optServices:
+		o.services = abs(v)
+	case optKindAWS:
+		o.kindAWS = v
 	default:
 		return o.setPerService(k, v)
 	}
@@ -129,7 +185,8 @@ func (o *options) setPerService(k, v string) error {
 
 var knownOptions = []string{
 	optProjectDir, optConfig, optFile, optTarget, optProject, optBin, optChaosMesh, optChaosMeshVer,
-	prefReadyPath + "<service>", prefHTTPPort + "<service>",
+	optPrometheus, optPromEndpoint, optMetricsSrv, optCluster, optContext, optKubeconfig, optRegistry,
+	optServices, optKindAWS, prefReadyPath + "<service>", prefHTTPPort + "<service>",
 }
 
 // names reports whether the options name any compose project at all.

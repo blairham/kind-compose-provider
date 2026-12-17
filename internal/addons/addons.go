@@ -33,6 +33,8 @@ var (
 	prometheusYAML []byte
 	//go:embed metrics-server.yaml
 	metricsServerYAML []byte
+	//go:embed prometheus-relay.yaml
+	prometheusRelayYAML []byte
 )
 
 const timeout = 3 * time.Minute
@@ -49,6 +51,17 @@ var (
 	Prometheus    = Addon{Name: "Prometheus", manifest: prometheusYAML, ready: scraped}
 	MetricsServer = Addon{Name: "metrics-server", manifest: metricsServerYAML}
 )
+
+// PrometheusRelay is the relay a vcluster reaches its host's Prometheus
+// through, at the host Service's port. Ready is scraped, as for Prometheus:
+// the relay answering is not the host's Prometheus holding samples.
+func PrometheusRelay(port string) Addon {
+	return Addon{
+		Name:     "Prometheus relay",
+		manifest: bytes.ReplaceAll(prometheusRelayYAML, []byte("@PORT@"), []byte(port)),
+		ready:    scraped,
+	}
+}
 
 // Cluster is where to apply: always an explicit kubeconfig and context.
 type Cluster struct {

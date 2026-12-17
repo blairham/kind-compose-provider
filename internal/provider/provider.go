@@ -16,16 +16,21 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
 	sdk "github.com/blairham/chaos-lab/sdk/go/provider"
 	"github.com/blairham/chaos-lab/sdk/go/rig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/blairham/kind-compose-provider/internal/addons"
 	"github.com/blairham/kind-compose-provider/internal/chaosmesh"
 	"github.com/blairham/kind-compose-provider/internal/kc"
+	"github.com/blairham/kind-compose-provider/internal/kindaws"
 )
 
 // Name is the provider's name: chaos-lab runs it as `-provider kind-compose`.
@@ -46,6 +51,15 @@ type Provider struct {
 	EnsureChaosMesh func(ctx context.Context, c chaosmesh.Cluster, version, cacheDir string) (chaosmesh.Result, error)
 	// ApplyAddon applies Prometheus or metrics-server; nil applies for real.
 	ApplyAddon func(ctx context.Context, c addons.Cluster, a addons.Addon) error
+	// KindAWS makes the runner for a kind-aws binary; nil runs the real CLI.
+	KindAWS func(bin string) KindAWS
+	// Kube is a client for a cluster; nil builds one from its kubeconfig.
+	Kube func(c kindaws.Cluster) (kubernetes.Interface, error)
+	// VClusters stands runs' vclusters up and down; nil uses Helm's SDK.
+	VClusters VCluster
+	// forwards are the vcluster API forwards this process holds, by run.
+	forwards map[string]Forwarder
+	mu       sync.Mutex
 	// StateDir holds one record per provisioned run; CacheDir holds Helm's
 	// chart cache. New sets both under the user's directories.
 	StateDir, CacheDir string
@@ -95,12 +109,15 @@ func (p *Provider) ensure(ctx context.Context, c chaosmesh.Cluster, version stri
 }
 
 // Info implements provider.Provider. chaos-mesh and container-usage are
-// promised because a kind environment gets Chaos Mesh and a Prometheus;
-// chaos-lab's Target detects what is really there.
+// promised because a kind environment (and a mode run's vcluster) gets Chaos
+// Mesh and a Prometheus; redis and kafka-admin because a mode run with the
+// services option gets kind-aws's ElastiCache and MSK stand-ins. Info sees no
+// options, so these are promises: chaos-lab's Target detects what is really
+// there, and a run without them is skipped after provisioning.
 func (p *Provider) Info(context.Context) (*sdk.Info, error) {
 	return &sdk.Info{
 		Name: Name, Version: p.Version, CanProvision: true, CanAttach: true,
-		CapabilityNames: []string{chaos.CapChaosMesh, chaos.CapContainerUsage},
+		CapabilityNames: []string{chaos.CapChaosMesh, chaos.CapContainerUsage, chaos.CapRedis, chaos.CapKafkaAdmin},
 	}, nil
 }
 
@@ -153,9 +170,26 @@ func (p *Provider) Provision(
 			optFile,
 		)
 	}
-	// Recorded before up, so Teardown finds a run that failed halfway.
-	if serr := p.saveRecord(req.GetRunId(), record{Bin: o.bin, Project: proj}); serr != nil {
+	rec := record{Bin: o.bin, Project: proj}
+	if o.mode() {
+		if rec.Mode, err = p.prepareMode(ctx, req.GetRunId(), &rec.Project, o, base, pr); err != nil {
+			// Nothing was created yet; only the run's kind-compose.yml.
+			_ = p.dropRecord(req.GetRunId()) //nolint:errcheck // the error above is the one to report
+			return nil, err
+		}
+		proj = rec.Project
+	}
+	// Recorded before anything is created, so Teardown finds a run that
+	// failed halfway.
+	if serr := p.saveRecord(req.GetRunId(), rec); serr != nil {
 		return nil, serr
+	}
+	var eps map[string]string
+	var prom string
+	if rec.Mode != nil {
+		if prom, eps, err = p.provisionMode(ctx, req.GetRunId(), &rec, o, pr); err != nil {
+			return nil, err
+		}
 	}
 	run := p.kc(o.bin)
 	pr.Step("kind-compose up " + req.GetRunId())
@@ -166,17 +200,65 @@ func (p *Provider) Provision(
 	if err != nil {
 		return nil, err
 	}
-	if err := checkServices(d, o); err != nil {
+	if prom, err = p.settle(ctx, d, o, rec.Mode, prom, pr); err != nil {
 		return nil, err
+	}
+	env := descriptor(d, o, prom)
+	withEndpoints(env, eps)
+	return env, nil
+}
+
+// settle checks what kind-compose brought up and, outside a mode, installs
+// Chaos Mesh and the addons on its cluster (a mode run has them in its
+// vcluster already). It returns the Prometheus endpoint for the descriptor.
+func (p *Provider) settle(
+	ctx context.Context, d *kc.Description, o options, m *modeRecord, prom string, pr sdk.Progress,
+) (string, error) {
+	if err := checkServices(d, o); err != nil {
+		return "", err
+	}
+	if m != nil {
+		return prom, checkNamespace(d, m.Name)
 	}
 	if err := p.chaosMesh(ctx, d, o, pr); err != nil {
-		return nil, err
+		return "", err
 	}
-	prom, err := p.addons(ctx, d, o, pr)
+	return p.addons(ctx, d, o, pr)
+}
+
+// prepareMode readies a local or remote run: its cluster (created, for
+// local, when missing), the run's kind-compose.yml aimed at it, and what
+// Teardown must undo. Nothing is installed yet.
+func (p *Provider) prepareMode(
+	ctx context.Context, runID string, proj *kc.Project, o options, base string, pr sdk.Progress,
+) (*modeRecord, error) {
+	m := &modeRecord{KindAWS: o.kindAWS, Name: runID, Services: o.services != ""}
+	path, err := p.runFile(runID, ".kind-compose.yml")
 	if err != nil {
 		return nil, err
 	}
-	return descriptor(d, o, prom), nil
+	mp, err := modeProject(path, runID, p.vc(m), *proj, o, base)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	*proj = mp
+	if m.Host, err = p.cluster(ctx, o, pr); err != nil {
+		return nil, err
+	}
+	cs, err := p.kube(m.Host)
+	if err != nil {
+		return nil, err
+	}
+	// The vcluster's namespace is deleted with it: never take one that was
+	// already there.
+	_, err = cs.CoreV1().Namespaces().Get(ctx, runID, metav1.GetOptions{})
+	switch {
+	case err == nil:
+		return nil, status.Errorf(codes.AlreadyExists, "namespace %s already exists on %s", runID, m.Host.Context)
+	case !apierrors.IsNotFound(err):
+		return nil, fmt.Errorf("namespace %s on %s: %w", runID, m.Host.Context, err)
+	}
+	return m, nil
 }
 
 // renderRig renders the environment a scenario declares into the run's compose
@@ -280,6 +362,13 @@ func (p *Provider) Attach(ctx context.Context, opts map[string]string) (*sdk.Env
 			"attach needs the project: -provider-opt %s=<dir with kind-compose.yml> (and %s= if it was renamed)",
 			optProjectDir, optProject)
 	}
+	if o.mode() {
+		// A mode run's vcluster is reached through a forward its own
+		// provider process holds; attach to it by its context instead.
+		return nil, status.Errorf(codes.InvalidArgument,
+			"attach does not take %s or %s: a run's vcluster lives only as long as its run; "+
+				"attach with chaos-lab -attach -context vcluster-<run id> while it runs", optCluster, optContext)
+	}
 	d, err := p.kc(o.bin).Describe(ctx, proj)
 	if err != nil {
 		return nil, err
@@ -296,6 +385,12 @@ func (p *Provider) Teardown(ctx context.Context, req *sdk.TeardownRequest, pr sd
 	r, err := p.loadRecord(req.GetRunId())
 	if err != nil || r == nil {
 		return err
+	}
+	if r.Mode != nil {
+		if err := p.teardownMode(ctx, r, pr); err != nil {
+			return err
+		}
+		return p.dropRecord(req.GetRunId())
 	}
 	pr.Step("kind-compose down -v " + req.GetRunId())
 	if err := p.kc(r.Bin).Down(ctx, r.Project, func(l string) { pr.Log("kind-compose", l) }); err != nil {

@@ -19,8 +19,9 @@ import (
 // run id and options, but kind-compose down needs the project's files. It is
 // written before up starts, so a half-provisioned run is torn down too.
 type record struct {
-	Bin     string     `json:"bin"`
-	Project kc.Project `json:"project"`
+	Mode    *modeRecord `json:"mode,omitempty"`
+	Bin     string      `json:"bin"`
+	Project kc.Project  `json:"project"`
 }
 
 // runIDPattern keeps a run id a safe file name (chaos-lab's are chaos-<hex>).
@@ -36,12 +37,20 @@ func (p *Provider) recordPath(runID string) (string, error) {
 // composePath is where a run's rendered compose file lives: beside its record,
 // so Teardown can run kind-compose down with it, and removed with it.
 func (p *Provider) composePath(runID string) (string, error) {
+	return p.runFile(runID, ".compose.yaml")
+}
+
+// runFile is a file of the run's beside its record, removed with it.
+func (p *Provider) runFile(runID, suffix string) (string, error) {
 	path, err := p.recordPath(runID)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSuffix(path, ".json") + ".compose.yaml", nil
+	return strings.TrimSuffix(path, ".json") + suffix, nil
 }
+
+// runFileSuffixes are every file of a run's beside its record.
+var runFileSuffixes = []string{".compose.yaml", ".kind-compose.yml", ".kubeconfig"}
 
 func (p *Provider) saveRecord(runID string, r record) error {
 	path, err := p.recordPath(runID)
@@ -91,12 +100,14 @@ func (p *Provider) dropRecord(runID string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	compose, err := p.composePath(runID)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(compose); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, suffix := range runFileSuffixes {
+		f, err := p.runFile(runID, suffix)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }

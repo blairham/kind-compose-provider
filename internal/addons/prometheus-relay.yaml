@@ -1,0 +1,42 @@
+# Inside a run's vcluster: monitoring/prometheus relays to the host's
+# Prometheus, which the vcluster copies in as monitoring/prometheus-host.
+# The vcluster's API cannot proxy or port-forward to a copied host Service,
+# which has no pod of its own; it can to this one's, so the environment's
+# Prometheus endpoint is monitoring/prometheus:web, as on kind. The pattern is
+# chaos-lab's (internal/kubetarget/testdata/prometheus-relay.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus-relay
+  namespace: monitoring
+  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+spec:
+  selector: {matchLabels: {app: prometheus-relay}}
+  template:
+    metadata: {labels: {app: prometheus-relay}}
+    spec:
+      containers:
+        - name: relay
+          image: alpine/socat:1.8.0.3
+          args: ["TCP-LISTEN:9090,fork,reuseaddr", "TCP:prometheus-host.monitoring.svc:@PORT@"]
+          ports: [{name: http, containerPort: 9090}]
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 2}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: monitoring
+  labels: {app.kubernetes.io/managed-by: kind-compose-provider}
+spec:
+  selector: {app: prometheus-relay}
+  ports: [{name: web, port: 80, targetPort: http}]
