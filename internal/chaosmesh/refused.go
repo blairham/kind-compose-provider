@@ -17,6 +17,9 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
+// kindPod is the kind events name a pod by.
+const kindPod = "Pod"
+
 // pollEvery is how often an install looks for a refusal.
 var pollEvery = 3 * time.Second
 
@@ -52,10 +55,14 @@ func refusals(ctx context.Context, cs kubernetes.Interface, ns string, since tim
 		if ev.Type != corev1.EventTypeWarning || eventTime(ev).Before(since) {
 			continue
 		}
-		// Both reasons also carry transient errors (a vcluster's SyncError
-		// on an update conflict, measured), which a retry clears.
-		refused := (ev.Reason == "SyncError" || ev.Reason == "FailedCreate") &&
-			strings.Contains(ev.Message, "is forbidden")
+		// Both reasons also carry what is no refusal of a pod: transient
+		// errors (a vcluster's SyncError on an update conflict) and a
+		// vcluster's RBAC on other kinds (forbidden to update a Service's
+		// status on a real EKS host), both measured. So only a pod counts:
+		// a SyncError on a Pod, or a controller's FailedCreate of pods.
+		refused := strings.Contains(ev.Message, "is forbidden") &&
+			((ev.Reason == "SyncError" && ev.InvolvedObject.Kind == kindPod) ||
+				(ev.Reason == "FailedCreate" && strings.Contains(ev.Message, `pods "`)))
 		obj := ev.InvolvedObject.Kind + "/" + ev.InvolvedObject.Name
 		if !refused || seen[obj] || settled(ctx, cs, ns, &ev.InvolvedObject) {
 			continue
@@ -70,7 +77,7 @@ func refusals(ctx context.Context, cs kubernetes.Interface, ns string, since tim
 // settled reports that a refused pod has since run, or is gone: the host
 // let it through after all (a vcluster retries its sync).
 func settled(ctx context.Context, cs kubernetes.Interface, ns string, o *corev1.ObjectReference) bool {
-	if o.Kind != "Pod" {
+	if o.Kind != kindPod {
 		return false
 	}
 	p, err := cs.CoreV1().Pods(ns).Get(ctx, o.Name, metav1.GetOptions{})
@@ -142,7 +149,7 @@ func latestWarning(evs *corev1.EventList, pod string) string {
 	var latest *corev1.Event
 	for i := range evs.Items {
 		ev := &evs.Items[i]
-		if ev.Type != corev1.EventTypeWarning || ev.InvolvedObject.Kind != "Pod" || ev.InvolvedObject.Name != pod {
+		if ev.Type != corev1.EventTypeWarning || ev.InvolvedObject.Kind != kindPod || ev.InvolvedObject.Name != pod {
 			continue
 		}
 		if latest == nil || eventTime(ev).After(eventTime(latest)) {

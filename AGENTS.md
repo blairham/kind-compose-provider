@@ -53,10 +53,11 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   (`$XDG_CACHE_HOME/kind-compose-provider/helm`), never the user's Helm config.
   Its `chaos-daemon` is privileged, and a cluster that refuses it (a PodSecurity level on the
   namespace, or on a vcluster's host namespace) would leave Helm waiting out its 5 minutes: the install
-  watches for the refusal (`internal/chaosmesh/refused.go`: a `FailedCreate` or a vcluster's `SyncError`
-  that says "is forbidden", seen since this attempt began, on a pod still Pending) and stops at once,
-  quoting it. Both reasons also carry transient errors (an update conflict, measured), hence the
-  wording test; events outlive their attempt, hence the start time, which is not rounded down. Any
+  watches for the refusal (`internal/chaosmesh/refused.go`: a controller's `FailedCreate` of pods or a
+  vcluster's `SyncError` on a Pod, that says "is forbidden", seen since this attempt began, on a pod
+  still Pending) and stops at once, quoting it. Both reasons also carry what refuses no pod: transient
+  errors (an update conflict) and a vcluster's RBAC on other kinds (forbidden to update a Service's
+  status on a real EKS host), both measured, hence the wording and kind tests; events outlive their attempt, hence the start time, which is not rounded down. Any
   other failed wait names each pod that is not ready and why.
 - **Prometheus on kind, by default.** chaos-lab reads container CPU and memory from the
   environment's `prometheus` endpoint, so on a `kind` target the provider applies a pinned

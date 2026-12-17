@@ -75,6 +75,13 @@ func TestRefusalsAreOnlyWhatAdmissionRefused(t *testing.T) {
 			`Error syncing: patch host object: update object: Operation cannot be fulfilled on pods "ctrl-3": the object has been modified`,
 			now,
 		),
+		// A vcluster's RBAC on another kind, seen on a real host.
+		event("k", "Service", "chaos-mesh-controller-manager", corev1.EventTypeWarning, "SyncError",
+			`Error syncing to host cluster: update object status: services "chaos-mesh-controller-manager" is forbidden: `+
+				`User "system:serviceaccount:r:vc-r" cannot update resource "services/status"`, now),
+		// A controller forbidden something other than creating pods.
+		event("l", "ReplicaSet", "ctrl", corev1.EventTypeWarning, "FailedCreate",
+			`Error creating: serviceaccounts "x" is forbidden: not allowed`, now),
 		event("e", "Pod", "ctrl-2", corev1.EventTypeNormal, "SyncError", "not a warning", now),
 		// An earlier attempt's, from before the namespace's policy was lifted.
 		event("f", "DaemonSet", "chaos-old", corev1.EventTypeWarning, "FailedCreate", forbidden, now.Add(-time.Minute)),
