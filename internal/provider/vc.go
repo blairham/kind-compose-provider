@@ -176,11 +176,16 @@ func (p *Provider) provisionMode(
 		}
 	}
 	if o.chaosMesh {
-		res, err := p.ensure(ctx, chaosmesh.Cluster(p.vc(m)), o.chaosMeshVer)
+		// The daemon only on nodes holding the run's pods, which markRun
+		// names as they land, however many nodes the vcluster syncs.
+		res, err := p.ensure(ctx, chaosmesh.Cluster(p.vc(m)), o.chaosMeshVer, chaosmesh.DaemonOnNamed)
 		if err != nil {
 			return "", nil, err
 		}
-		pr.Step(fmt.Sprintf("Chaos Mesh in vcluster %s: %s", m.Name, res))
+		pr.Step(fmt.Sprintf("Chaos Mesh in vcluster %s: %s (its daemon only on nodes holding the run's pods)", m.Name, res))
+		if err := p.markRun(ctx, m); err != nil {
+			return "", nil, err
+		}
 	}
 	prom := o.promEndpoint
 	if relay != nil {
@@ -286,10 +291,15 @@ func (p *Provider) connect(ctx context.Context, m *modeRecord, port int) error {
 	return nil
 }
 
-// disconnect closes the run's forward, if this process holds it.
+// disconnect closes the run's forward, if this process holds it, and stops
+// marking its nodes.
 func (p *Provider) disconnect(name string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if stop, ok := p.markers[name]; ok {
+		stop()
+		delete(p.markers, name)
+	}
 	if fw, ok := p.forwards[name]; ok {
 		fw.Close()
 		delete(p.forwards, name)

@@ -152,6 +152,7 @@ type modeTest struct {
 	vc     *fakeVC
 	addons *[]string
 	meshes *[]chaosmesh.Cluster
+	daemon []chaosmesh.Daemon // each install's chaos-daemon placement
 	work   string
 	user   string
 }
@@ -184,6 +185,13 @@ func newModeTest(t *testing.T, existing bool) *modeTest {
 	m.vc = &fakeVC{host: fake.NewClientset()}
 	p.KindAWS = func(string) KindAWS { return m.ka }
 	p.VClusters = m.vc
+	ensure := p.EnsureChaosMesh
+	p.EnsureChaosMesh = func(
+		ctx context.Context, c chaosmesh.Cluster, version, cacheDir string, d chaosmesh.Daemon,
+	) (chaosmesh.Result, error) {
+		m.daemon = append(m.daemon, d)
+		return ensure(ctx, c, version, cacheDir, d)
+	}
 	p.Kube = func(c kindaws.Cluster) (kubernetes.Interface, error) {
 		switch {
 		case c.Context == "vcluster-chaos-abc":
@@ -252,6 +260,9 @@ func TestLocalModeRunsInAVCluster(t *testing.T) {
 	}
 	if len(*m.meshes) != 1 || (*m.meshes)[0].Context != "vcluster-chaos-abc" {
 		t.Errorf("Chaos Mesh installs = %v; want one, in the vcluster", *m.meshes)
+	}
+	if !slices.Equal(m.daemon, []chaosmesh.Daemon{chaosmesh.DaemonOnNamed}) {
+		t.Errorf("chaos-daemon placement %v; want only on the nodes named for the run's pods", m.daemon)
 	}
 	cfg, err := os.ReadFile(filepath.Join(m.p.StateDir, "kind-aws", "lab-aws.yml"))
 	if err != nil || !strings.Contains(string(cfg), "name: lab-aws\n") {

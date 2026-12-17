@@ -50,7 +50,9 @@ type Provider struct {
 	// KindCompose makes the runner for a binary; nil runs the real CLI.
 	KindCompose func(bin string) KindCompose
 	// EnsureChaosMesh installs Chaos Mesh; nil uses Helm's Go SDK.
-	EnsureChaosMesh func(ctx context.Context, c chaosmesh.Cluster, version, cacheDir string) (chaosmesh.Result, error)
+	EnsureChaosMesh func(
+		ctx context.Context, c chaosmesh.Cluster, version, cacheDir string, d chaosmesh.Daemon,
+	) (chaosmesh.Result, error)
 	// ApplyAddon applies Prometheus or metrics-server; nil applies for real.
 	ApplyAddon func(ctx context.Context, c addons.Cluster, a addons.Addon) error
 	// KindAWS makes the runner for a kind-aws binary; nil runs the real CLI.
@@ -61,6 +63,8 @@ type Provider struct {
 	VClusters VCluster
 	// forwards are the vcluster API forwards this process holds, by run.
 	forwards map[string]Forwarder
+	// markers stop each run's markRunNodes, by run.
+	markers map[string]context.CancelFunc
 	// held are the runs this process provisioned and has not torn down.
 	held map[string]bool
 	mu   sync.Mutex
@@ -105,11 +109,13 @@ func (p *Provider) kc(bin string) KindCompose {
 	return kc.CLI{Bin: bin}
 }
 
-func (p *Provider) ensure(ctx context.Context, c chaosmesh.Cluster, version string) (chaosmesh.Result, error) {
+func (p *Provider) ensure(
+	ctx context.Context, c chaosmesh.Cluster, version string, d chaosmesh.Daemon,
+) (chaosmesh.Result, error) {
 	if p.EnsureChaosMesh != nil {
-		return p.EnsureChaosMesh(ctx, c, version, filepath.Join(p.CacheDir, "helm"))
+		return p.EnsureChaosMesh(ctx, c, version, filepath.Join(p.CacheDir, "helm"), d)
 	}
-	return chaosmesh.Ensure(ctx, c, version, filepath.Join(p.CacheDir, "helm"))
+	return chaosmesh.Ensure(ctx, c, version, filepath.Join(p.CacheDir, "helm"), d)
 }
 
 // Info implements provider.Provider. chaos-mesh and container-usage are
@@ -223,7 +229,20 @@ func (p *Provider) settle(
 		return "", err
 	}
 	if m != nil {
-		return prom, checkNamespace(d, m.Name)
+		if err := checkNamespace(d, m.Name); err != nil {
+			return "", err
+		}
+		if o.chaosMesh {
+			cs, err := p.kube(p.vc(m))
+			if err != nil {
+				return "", err
+			}
+			if err := daemonsReady(ctx, cs, m.Name); err != nil {
+				return "", fmt.Errorf("vcluster %s: %w", m.Name, err)
+			}
+			pr.Step("chaos-daemon ready on every node that holds the run's pods")
+		}
+		return prom, nil
 	}
 	if err := p.chaosMesh(ctx, d, o, pr); err != nil {
 		return "", err
@@ -310,7 +329,12 @@ func (p *Provider) chaosMesh(ctx context.Context, d *kc.Description, o options, 
 		pr.Step("not installing Chaos Mesh on " + d.Cluster + ": only on kind clusters")
 		return nil
 	}
-	res, err := p.ensure(ctx, chaosmesh.Cluster{Kubeconfig: d.Kubeconfig, Context: d.Context}, o.chaosMeshVer)
+	res, err := p.ensure(
+		ctx,
+		chaosmesh.Cluster{Kubeconfig: d.Kubeconfig, Context: d.Context},
+		o.chaosMeshVer,
+		chaosmesh.DaemonEverywhere,
+	)
 	if err != nil {
 		return err
 	}

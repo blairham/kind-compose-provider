@@ -83,7 +83,7 @@ func (c *ChaosMeshCommand) Run(args []string) int {
 	}
 	c.UI.Info(fmt.Sprintf("Installing Chaos Mesh on %s ...", opts.Context))
 	res, err := chaosmesh.Ensure(ctx(), chaosmesh.Cluster{Kubeconfig: opts.Kubeconfig, Context: opts.Context},
-		opts.ChartVersion, filepath.Join(p.CacheDir, "helm"))
+		opts.ChartVersion, filepath.Join(p.CacheDir, "helm"), chaosmesh.DaemonEverywhere)
 	if err != nil {
 		c.UI.Error(err.Error())
 		return 1

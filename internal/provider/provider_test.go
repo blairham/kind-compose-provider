@@ -95,7 +95,9 @@ func newTestAddons(t *testing.T, d *kc.Description) (*Provider, *fakeKC, *[]chao
 		},
 		StateDir: t.TempDir(), CacheDir: t.TempDir(),
 		KindCompose: func(bin string) KindCompose { f.bins = append(f.bins, bin); return f },
-		EnsureChaosMesh: func(_ context.Context, c chaosmesh.Cluster, _, _ string) (chaosmesh.Result, error) {
+		EnsureChaosMesh: func(
+			_ context.Context, c chaosmesh.Cluster, _, _ string, _ chaosmesh.Daemon,
+		) (chaosmesh.Result, error) {
 			installs = append(installs, c)
 			return chaosmesh.Installed, nil
 		},
