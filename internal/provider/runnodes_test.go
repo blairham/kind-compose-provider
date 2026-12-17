@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,4 +141,22 @@ func TestWithoutDaemon(t *testing.T) {
 	if err := daemonsReady(t.Context(), cs, "chaos-abc"); err != nil {
 		t.Errorf("daemonsReady with a ready daemon on w1 and w2: %v", err)
 	}
+}
+
+// A mode run is not handed over until a daemon is ready where its pods are:
+// Provision says which node has none.
+func TestModeProvisionWaitsForTheDaemons(t *testing.T) {
+	m := newModeTest(t, true)
+	if _, err := m.ka.cs.CoreV1().Pods("chaos-abc").Create(t.Context(), pod("chaos-abc", "api-1", "w1"),
+		metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	_, err := m.p.Provision(ctx, provisionRequest(m, map[string]string{"cluster": "lab-aws", "prometheus": "false"}),
+		&progress{})
+	if err == nil || !strings.Contains(err.Error(), "chaos-daemon not ready on w1") {
+		t.Errorf("Provision = %v; want it to wait for a daemon on w1", err)
+	}
+	m.teardown(t)
 }

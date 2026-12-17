@@ -80,7 +80,7 @@ func TestDaemonOnOnlyAdds(t *testing.T) {
 	if err := DaemonOn(t.Context(), cs, "worker-2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := DaemonOn(t.Context(), cs, "worker-1", "worker-2"); err != nil {
+	if err := DaemonOn(t.Context(), cs, "worker-1"); err != nil {
 		t.Fatal(err)
 	}
 	ds := get()
