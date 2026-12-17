@@ -124,11 +124,8 @@ func record(t *testing.T, runID string, pid int) string {
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
 	log, bin := filepath.Join(dir, "log"), filepath.Join(dir, "kind-compose")
-	if err := os.WriteFile(
-		bin,
-		[]byte("#!/bin/sh\necho \"$@\" >> "+log+"\n"),
-		0o700,
-	); err != nil { //nolint:gosec // a script
+	script := "#!/bin/sh\necho \"$@\" >> " + log + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // a script
 		t.Fatal(err)
 	}
 	runs := filepath.Join(dir, "kind-compose-provider", "runs")

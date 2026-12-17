@@ -92,11 +92,8 @@ func TestAbandonAsksForEverythingBeforeItWaits(t *testing.T) {
 	}
 	m.p = later
 	m.teardown(t)
-	if left, _ := filepath.Glob(
-		filepath.Join(later.StateDir, "runs", "*"),
-	); len(
-		left,
-	) != 0 { //nolint:errcheck // a fixed pattern
-		t.Errorf("left after teardown: %v", left)
+	left, err := filepath.Glob(filepath.Join(later.StateDir, "runs", "*"))
+	if err != nil || len(left) != 0 {
+		t.Errorf("left after teardown: %v (%v)", left, err)
 	}
 }
