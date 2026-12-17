@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/blairham/kind-compose-provider/compare/v0.5.0...v0.6.0) (2026-12-17)
+
+
+### Added
+
+* export chaosmesh, prometheus and services for k3s-provider ([#46](https://github.com/blairham/kind-compose-provider/issues/46)) ([fe6ddec](https://github.com/blairham/kind-compose-provider/commit/fe6ddeca9d35d6ead0fd584d6e5dc94da1ad7ab2))
+
+
+### Fixed
+
+* a killed chaos-lab no longer leaves its run on the host ([#42](https://github.com/blairham/kind-compose-provider/issues/42)) ([bdefdbb](https://github.com/blairham/kind-compose-provider/commit/bdefdbb6d2c05a110e476423bb44fb99feaf7219))
+* run Chaos Mesh's daemon only on nodes holding the run's pods ([#45](https://github.com/blairham/kind-compose-provider/issues/45)) ([b5a0723](https://github.com/blairham/kind-compose-provider/commit/b5a0723ec606f9d8605ee1f8a3a71db630b57d83))
+
 ## [0.5.0](https://github.com/blairham/kind-compose-provider/compare/v0.4.0...v0.5.0) (2026-12-17)
 
 
