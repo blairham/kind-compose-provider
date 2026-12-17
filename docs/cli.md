@@ -12,8 +12,32 @@ these commands are for people. Options take one dash or two (`-context`,
 
 | Command | What it does |
 | --- | --- |
+| [`teardown`](#teardown) | List the runs that are still up, or tear some down |
 | [`chaos-mesh`](#chaos-mesh) | Install the pinned Chaos Mesh on a kind cluster |
 | [`version`](#version) | Print the version |
+
+## teardown
+
+List the runs that are still up, or tear some down.
+
+```text
+Usage: kind-compose-provider teardown [options] [<run id> ...]
+
+  With no run id, list the runs this machine provisioned and has not torn
+  down, and change nothing. With run ids, tear those down as chaos-lab
+  would have: the project, and for a local or remote mode run its vcluster,
+  its host namespace with its volumes, and its context in your kubeconfig.
+
+  A run needs this when its chaos-lab did not tear it down: it was kept
+  (chaos-lab run -keep), or chaos-lab and this provider were both killed.
+  When only chaos-lab is killed, the provider tears its run down by itself.
+
+Teardown Options:
+
+  -force
+    Tear a run down even though the provider process that provisioned it
+    still runs. Its chaos-lab is then most likely still using it.
+```
 
 ## chaos-mesh
 

@@ -61,7 +61,9 @@ type Provider struct {
 	VClusters VCluster
 	// forwards are the vcluster API forwards this process holds, by run.
 	forwards map[string]Forwarder
-	mu       sync.Mutex
+	// held are the runs this process provisioned and has not torn down.
+	held map[string]bool
+	mu   sync.Mutex
 	// StateDir holds one record per provisioned run; CacheDir holds Helm's
 	// chart cache. New sets both under the user's directories.
 	StateDir, CacheDir string
@@ -172,7 +174,7 @@ func (p *Provider) Provision(
 			optFile,
 		)
 	}
-	rec := record{Bin: o.bin, Project: proj}
+	rec := record{Bin: o.bin, Project: proj, PID: os.Getpid()}
 	if o.mode() {
 		if rec.Mode, err = p.prepareMode(ctx, req.GetRunId(), &rec.Project, o, base, pr); err != nil {
 			// Nothing was created yet; only the run's kind-compose.yml.
@@ -186,6 +188,7 @@ func (p *Provider) Provision(
 	if serr := p.saveRecord(req.GetRunId(), rec); serr != nil {
 		return nil, serr
 	}
+	p.hold(req.GetRunId())
 	var eps map[string]string
 	var prom string
 	if rec.Mode != nil {
@@ -430,13 +433,13 @@ func (p *Provider) Teardown(ctx context.Context, req *sdk.TeardownRequest, pr sd
 		if err := p.teardownMode(ctx, r, pr); err != nil {
 			return err
 		}
-		return p.dropRecord(req.GetRunId())
+		return p.forget(req.GetRunId())
 	}
 	pr.Step("kind-compose down -v " + req.GetRunId())
 	if err := p.kc(r.Bin).Down(ctx, r.Project, func(l string) { pr.Log("kind-compose", l) }); err != nil {
 		return err
 	}
-	return p.dropRecord(req.GetRunId())
+	return p.forget(req.GetRunId())
 }
 
 // descriptor turns kind-compose's description into chaos-lab's.

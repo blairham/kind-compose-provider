@@ -92,6 +92,21 @@ kubeconfig. The stand-ins, Chaos Mesh and the relay go with the vcluster; the ho
 run. A project that builds images needs `registry=` in either mode, since the vcluster is a `context:`
 target.
 
+### When a run outlives its chaos-lab
+
+- **chaos-lab is killed** (`kill -9`, the OOM killer, a closed terminal): the provider notices within a second and
+  tears the run down by itself. It has 30 seconds; a namespace can take longer to go (about a minute on EKS), and then
+  the host finishes deleting it alone.
+- **The provider is killed too, or the run was kept** (`-keep`): nothing is torn down until you ask.
+
+`kind-compose-provider teardown` lists the runs this machine still has on record, and takes one down as chaos-lab
+would have, host namespace, volumes, cluster roles and kubeconfig context included:
+
+```sh
+kind-compose-provider teardown                    # list; changes nothing
+kind-compose-provider teardown chaos-0123456789   # tear it down
+```
+
 ### On EKS
 
 Use `context=` with the cluster's own Prometheus and, when only some nodes will do, a placement:

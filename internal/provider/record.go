@@ -22,6 +22,8 @@ type record struct {
 	Mode    *modeRecord `json:"mode,omitempty"`
 	Bin     string      `json:"bin"`
 	Project kc.Project  `json:"project"`
+	// PID is the provider process that provisioned the run.
+	PID int `json:"pid,omitempty"`
 }
 
 // runIDPattern keeps a run id a safe file name (chaos-lab's are chaos-<hex>).

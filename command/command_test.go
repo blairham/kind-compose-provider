@@ -5,6 +5,7 @@ package command
 
 import (
 	"bytes"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -21,6 +22,7 @@ import (
 // covers them all; TestEveryOptionsTypeIsChecked fails when one is missing.
 var optionsOf = map[string]any{
 	cmdChaosMesh: ChaosMeshOptions{},
+	cmdTeardown:  TeardownOptions{},
 }
 
 type result struct {
@@ -111,6 +113,70 @@ func TestTopLevelHelpGroupsTheCommands(t *testing.T) {
 		if !strings.Contains(r.out+r.err, want) {
 			t.Errorf("help lacks %q:\n%s", want, r.out+r.err)
 		}
+	}
+}
+
+// record writes a run record as Provision does, for a kind-compose that logs
+// its arguments, and returns that log's path.
+func record(t *testing.T, runID string, pid int) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	log, bin := filepath.Join(dir, "log"), filepath.Join(dir, "kind-compose")
+	if err := os.WriteFile(
+		bin,
+		[]byte("#!/bin/sh\necho \"$@\" >> "+log+"\n"),
+		0o700,
+	); err != nil { //nolint:gosec // a script
+		t.Fatal(err)
+	}
+	runs := filepath.Join(dir, "kind-compose-provider", "runs")
+	if err := os.MkdirAll(runs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"bin":%q,"project":{"Name":%q,"Dir":%q},"pid":%d}`, bin, runID, dir, pid)
+	if err := os.WriteFile(filepath.Join(runs, runID+".json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return log
+}
+
+func TestTeardownListsAndRemovesARecordedRun(t *testing.T) {
+	log := record(t, "chaos-abc", 0)
+	if r := run(t, "teardown"); r.code != 0 || !strings.Contains(r.out, "chaos-abc") {
+		t.Fatalf("list: %+v", r)
+	}
+	if b, err := os.ReadFile(log); err == nil { //nolint:gosec // the test's own file
+		t.Fatalf("listing ran kind-compose %s", b)
+	}
+	if r := run(t, "teardown", "chaos-nope"); r.code != 1 || !strings.Contains(r.err, "chaos-nope") {
+		t.Errorf("an unknown run: %+v", r)
+	}
+	if r := run(t, "teardown", "chaos-abc"); r.code != 0 {
+		t.Fatalf("teardown: %+v", r)
+	}
+	b, err := os.ReadFile(log) //nolint:gosec // the test's own file
+	if err != nil || !strings.Contains(string(b), "down") || !strings.Contains(string(b), "chaos-abc") {
+		t.Errorf("kind-compose got %q (%v), want down of chaos-abc", b, err)
+	}
+	if r := run(t, "teardown"); strings.Contains(r.out, "chaos-abc") {
+		t.Errorf("still recorded after teardown: %+v", r)
+	}
+}
+
+// A run whose provider still runs belongs to a chaos-lab that will tear it
+// down.
+func TestTeardownLeavesALiveRunAlone(t *testing.T) {
+	log := record(t, "chaos-abc", os.Getpid())
+	if r := run(t, "teardown", "chaos-abc"); r.code != 1 || !strings.Contains(r.err, "-force") {
+		t.Errorf("a live run: %+v", r)
+	}
+	if b, err := os.ReadFile(log); err == nil { //nolint:gosec // the test's own file
+		t.Fatalf("a refused teardown ran kind-compose %s", b)
+	}
+	if r := run(t, "teardown", "-force", "chaos-abc"); r.code != 0 {
+		t.Errorf("forced: %+v", r)
 	}
 }
 

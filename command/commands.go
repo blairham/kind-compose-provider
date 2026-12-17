@@ -31,6 +31,7 @@ const Name = "kind-compose-provider"
 // Command names, shared by the factory, each command's Name and the help.
 const (
 	cmdChaosMesh = "chaos-mesh"
+	cmdTeardown  = "teardown"
 	cmdVersion   = "version"
 )
 
@@ -39,12 +40,13 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 	m := func() Meta { return meta }
 	return map[string]cli.CommandFactory{
 		cmdChaosMesh: func() (cli.Command, error) { return &ChaosMeshCommand{Meta: m()}, nil },
+		cmdTeardown:  func() (cli.Command, error) { return &TeardownCommand{Meta: m()}, nil },
 		cmdVersion:   func() (cli.Command, error) { return &VersionCommand{Meta: m()}, nil },
 	}
 }
 
 // commonCommands lead the top-level help.
-var commonCommands = []string{cmdChaosMesh}
+var commonCommands = []string{cmdTeardown, cmdChaosMesh}
 
 // Main serves the provider plugin when chaos-lab started this process (its
 // handshake cookie is set), and runs the command line otherwise.
