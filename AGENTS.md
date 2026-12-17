@@ -153,6 +153,8 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   and the Chaos Mesh install. They need no cluster, and set `KUBECONFIG` to a temporary file.
 - The modes are not in `make e2e` yet: they need a kind-aws release with the services layer. Their
   evidence is a local run recorded in the pull request that added them.
+- `CPUStressInAVCluster` is `CPUStressStaysReady` under kind-compose's `isolation: vcluster`: both runs share one
+  kind cluster the test makes, and neither may leave its namespace there. It needs kind-compose v0.5.0 or newer.
 - `make e2e` is the evidence that matters: it inventories docker and the provider's state, runs
   chaos-lab twice from nothing, and compares. It has been shown to fail with every leftover listed
   when teardown is skipped (`-keep`). Only what a run made counts (`leftovers` in
