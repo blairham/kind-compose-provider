@@ -40,13 +40,18 @@ const (
 	timeout        = 5 * time.Minute
 )
 
-func values() map[string]any {
+// values are the chart's values, with the chaos-daemon placed as d says.
+func values(d Daemon) map[string]any {
+	daemon := map[string]any{
+		"runtime":    "containerd",
+		"socketPath": "/run/containerd/containerd.sock",
+	}
+	for k, v := range daemonValues(d) {
+		daemon[k] = v
+	}
 	return map[string]any{
-		"chaosDaemon": map[string]any{
-			"runtime":    "containerd",
-			"socketPath": "/run/containerd/containerd.sock",
-		},
-		"dashboard": map[string]any{"create": false},
+		"chaosDaemon": daemon,
+		"dashboard":   map[string]any{"create": false},
 	}
 }
 
@@ -68,7 +73,8 @@ const (
 
 // Ensure makes sure Chaos Mesh version runs on c. Helm's chart cache and
 // repository file live under cacheDir, never in the user's Helm config.
-func Ensure(ctx context.Context, c Cluster, version, cacheDir string) (Result, error) {
+// d says where the privileged chaos-daemon runs.
+func Ensure(ctx context.Context, c Cluster, version, cacheDir string, d Daemon) (Result, error) {
 	if c.Context == "" {
 		return "", errors.New("chaos-mesh: no kube context; refusing to use the current one")
 	}
@@ -113,7 +119,7 @@ func Ensure(ctx context.Context, c Cluster, version, cacheDir string) (Result, e
 		in := action.NewInstall(cfg)
 		in.ReleaseName, in.Namespace, in.CreateNamespace = Release, Namespace, true
 		in.WaitStrategy, in.Timeout = kube.StatusWatcherStrategy, timeout
-		if _, err := in.RunWithContext(run, ch, values()); err != nil {
+		if _, err := in.RunWithContext(run, ch, values(d)); err != nil {
 			err = explain(ctx, run, cs, err)
 			return "", fmt.Errorf("chaos-mesh %s: install on %s: %w", version, c.Context, err)
 		}
@@ -127,7 +133,7 @@ func Ensure(ctx context.Context, c Cluster, version, cacheDir string) (Result, e
 	up := action.NewUpgrade(cfg)
 	up.Namespace = Namespace
 	up.WaitStrategy, up.Timeout = kube.StatusWatcherStrategy, timeout
-	if _, err := up.RunWithContext(run, Release, ch, values()); err != nil {
+	if _, err := up.RunWithContext(run, Release, ch, values(d)); err != nil {
 		err = explain(ctx, run, cs, err)
 		return "", fmt.Errorf("chaos-mesh %s: upgrade on %s: %w", version, c.Context, err)
 	}

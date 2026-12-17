@@ -140,8 +140,8 @@ And on an untainted pool of small amd64 EC2 nodes (2 CPUs, 4 GiB), with the clus
 
 - **EC2 nodes only.** Chaos Mesh's daemon is privileged, which Fargate does not allow. Where Fargate profiles
   could take the run's pods, name EC2 nodes with `node-selector`.
-- **Chaos Mesh's daemon runs on every node `node-selector` matches** (every node, without one), for as long as
-  the run.
+- **Chaos Mesh's daemon runs only on the nodes that hold the run's pods**, however many `node-selector` matches,
+  for as long as the run. A node a pod moves to mid-run gets one too, and keeps it until the run ends.
 - **Images must already be where the cluster can pull them**, or the project needs `registry=`.
 
 Not run on EKS yet: `NetworkPartitionRecovery`, `DeclaredEnvironmentRecovery` and a project that builds images. CI runs the scenarios on kind only.
