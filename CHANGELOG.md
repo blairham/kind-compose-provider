@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/blairham/kind-compose-provider/compare/v0.6.0...v0.7.0) (2026-12-18)
+
+
+### Added
+
+* publish each release to the chaos-lab plugin registry ([#47](https://github.com/blairham/kind-compose-provider/issues/47)) ([f0944ad](https://github.com/blairham/kind-compose-provider/commit/f0944ad2b11b31cc01d664a92d932c62cfb40f37))
+
 ## [0.6.0](https://github.com/blairham/kind-compose-provider/compare/v0.5.0...v0.6.0) (2026-12-17)
 
 
