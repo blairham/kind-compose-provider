@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/blairham/kind-compose-provider/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* the formula is no longer updated, and is removed from blairham/homebrew-tap. Require the provider in chaos-lab.yaml instead.
+
+### Added
+
+* stop publishing a Homebrew formula ([#49](https://github.com/blairham/kind-compose-provider/issues/49)) ([06c6028](https://github.com/blairham/kind-compose-provider/commit/06c602872b96dceb62ba61add0962b0ea4a26060))
+
 ## [0.7.0](https://github.com/blairham/kind-compose-provider/compare/v0.6.0...v0.7.0) (2026-12-18)
 
 
