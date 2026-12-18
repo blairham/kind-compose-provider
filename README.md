@@ -190,13 +190,22 @@ no compose file of its own.
 
 ## Install
 
-```sh
-brew install blairham/tap/kind-compose-provider   # a bottle; --build-from-source works too
-make install          # or from a checkout, into $(go env GOPATH)/bin
+chaos-lab installs it. Require it in your project's `chaos-lab.yaml`:
+
+```yaml
+requires:
+  providers:
+    chaos-lab/provider/kind-compose: "~> 0.7"
 ```
 
-chaos-lab finds `kind-compose-provider` on `PATH`. It runs `kind-compose`, which must be installed
-too (`brew install blairham/tap/kind-compose`). Releases are signed; see [SECURITY.md](SECURITY.md).
+and chaos-lab fetches the signed build from `ghcr.io/blairham/chaos-lab/provider/kind-compose`,
+verifies it and pins it in `chaos-lab.lock` on first use (`chaos-lab init` does it up front). To run a
+local build instead, `chaos-lab dev link chaos-lab/provider/kind-compose <checkout>`; `make install`
+puts one in `$(go env GOPATH)/bin`, which chaos-lab finds on `PATH` when the project does not require
+the provider.
+
+It runs `kind-compose`, which must be installed too (`brew install blairham/tap/kind-compose`).
+Releases are signed; see [SECURITY.md](SECURITY.md).
 
 Run by hand, the binary is a small command line: `kind-compose-provider chaos-mesh -context
 kind-<name>` installs the same pinned Chaos Mesh on a kind cluster, and `version` prints the
