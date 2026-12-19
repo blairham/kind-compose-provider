@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/blairham/kind-compose-provider/compare/v0.8.0...v0.9.0) (2026-12-19)
+
+
+### Added
+
+* run the kind-aws this release pins, through kind-compose ([#51](https://github.com/blairham/kind-compose-provider/issues/51)) ([1c59055](https://github.com/blairham/kind-compose-provider/commit/1c59055e2837e82607ffd9b819784d05d8987a1a))
+
 ## [0.8.0](https://github.com/blairham/kind-compose-provider/compare/v0.7.0...v0.8.0) (2026-12-18)
 
 
