@@ -256,7 +256,7 @@ func (p *Provider) prepareMode(
 	ctx context.Context, runID string, proj *kc.Project, o options, base string, pr sdk.Progress,
 ) (*modeRecord, error) {
 	m := &modeRecord{
-		KindAWS: o.kindAWS, Name: runID, Services: o.services != "",
+		KindAWS: o.kindAWS, KindCompose: o.bin, Name: runID, Services: o.services != "",
 		NodeSelector: o.nodeSelector, Tolerations: o.tolerations,
 	}
 	path, err := p.runFile(runID, ".kind-compose.yml")

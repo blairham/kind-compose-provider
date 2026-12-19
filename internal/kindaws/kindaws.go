@@ -7,17 +7,25 @@
 // namespace), and Pod Identity associations (pod-identity create, delete,
 // list). Like kind-compose, the CLI is the whole interface; kind-aws's
 // packages are its own.
+//
+// The kind-aws it runs is the one pin/kind-compose.lock pins, through
+// `kind-compose plugin exec kind-aws` (Pinned): kind-compose fetches that
+// release's signed plugin, verifies it, and runs it as kind-aws's CLI, so no
+// kind-aws needs installing. The kind-aws option names a binary instead.
 package kindaws
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -37,10 +45,46 @@ func (c Cluster) args() []string {
 	return a
 }
 
-// CLI runs one kind-aws binary.
+//go:embed pin/kind-compose.yml pin/kind-compose.lock
+var pin embed.FS
+
+// CLI runs one kind-aws: Bin with Args before kind-aws's own, in Dir.
 type CLI struct {
 	// Bin is the binary: a path, or a name looked up on PATH.
 	Bin string
+	// Args come before kind-aws's own arguments.
+	Args []string
+	// Dir is where Bin runs; empty is this process's working directory.
+	Dir string
+}
+
+// Pinned is the kind-aws the lock pins, run with kindCompose: it writes the
+// lock and its kind-compose.yml to dir, from which plugin exec reads them.
+func Pinned(dir, kindCompose string) (CLI, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return CLI{}, err
+	}
+	for _, name := range []string{"kind-compose.yml", "kind-compose.lock"} {
+		b, err := pin.ReadFile("pin/" + name)
+		if err != nil {
+			return CLI{}, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			return CLI{}, err
+		}
+	}
+	return CLI{Bin: kindCompose, Args: []string{"plugin", "exec", "kind-aws", "--"}, Dir: dir}, nil
+}
+
+// command is kind-aws with args.
+func (c CLI) command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(
+		ctx,
+		c.Bin,
+		append(append([]string{}, c.Args...), args...)...,
+	) //nolint:gosec // the configured kind-aws
+	cmd.Dir = c.Dir
+	return cmd
 }
 
 // Create is `kind-aws create -c <config>`: the cluster when it is missing,
@@ -54,7 +98,7 @@ func (c CLI) Create(ctx context.Context, config string, line func(string)) error
 // kubeconfig for the cluster, whose context is kind-<name>.
 func (c CLI) Kubeconfig(ctx context.Context, config string) (string, error) {
 	var out, errb bytes.Buffer
-	cmd := exec.CommandContext(ctx, c.Bin, "kubeconfig", "-c", config) //nolint:gosec // the configured kind-aws binary
+	cmd := c.command(ctx, "kubeconfig", "-c", config)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("kind-aws kubeconfig: %w: %s", err, strings.TrimSpace(errb.String()))
@@ -108,7 +152,7 @@ func (c CLI) PodIdentityList(ctx context.Context, cl Cluster, namespace string) 
 		args = append(args, "-namespace", namespace)
 	}
 	var out, errb bytes.Buffer
-	cmd := exec.CommandContext(ctx, c.Bin, args...) //nolint:gosec // the configured kind-aws binary
+	cmd := c.command(ctx, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(errb.String())
@@ -142,7 +186,7 @@ func (c CLI) PodIdentityDelete(ctx context.Context, cl Cluster, id string, line 
 // stream runs kind-aws, handing every line of its output to line, and
 // returns its error with the last lines it wrote.
 func (c CLI) stream(ctx context.Context, line func(string), args ...string) error {
-	cmd := exec.CommandContext(ctx, c.Bin, args...) //nolint:gosec // the configured kind-aws binary
+	cmd := c.command(ctx, args...)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	var tail []string

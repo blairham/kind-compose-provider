@@ -206,7 +206,7 @@ func (p *Provider) provisionMode(
 	var eps map[string]string
 	if m.Services {
 		pr.Step(fmt.Sprintf("kind-aws services install -context %s -namespace %s", vcContext(m.Name), m.Name))
-		if err := p.kindAWS(m.KindAWS).ServicesInstall(ctx, p.vc(m), m.Name, o.services,
+		if err := p.kindAWS(m.KindAWS, m.KindCompose).ServicesInstall(ctx, p.vc(m), m.Name, o.services,
 			func(l string) { pr.Log("kind-aws", l) }); err != nil {
 			return "", nil, err
 		}
