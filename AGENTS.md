@@ -31,7 +31,11 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   the Prometheus relay a vcluster reaches its host's Prometheus through, server-side.
 - `internal/kindaws/`: the kind-aws CLI (`create`, `kubeconfig`, `services install`/`uninstall`,
   `pod-identity create`/`delete`/`list`).
-  Never kind-aws's code.
+  Never kind-aws's code. Unless the `kind-aws` option names a binary, it runs the release `pin/`
+  pins through `kind-compose plugin exec kind-aws` (`kindaws.Pinned`, in
+  `$XDG_STATE_HOME/kind-compose-provider/kind-aws`), and a mode run records the kind-compose binary so
+  Teardown runs the same way. To move the pin, run `kind-compose update` in `pin/` and commit both
+  files; the lock must pin every platform (`TestTheLockPinsEveryPlatform`).
 - `internal/vcluster/`: a run's vcluster through Helm's Go SDK, and the port-forward to its API.
 - `pkg/services/`: chaos-lab's `redis` and `kafka` endpoints from a kind-aws services config and
   the instance installed from it.

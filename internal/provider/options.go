@@ -31,7 +31,7 @@ const (
 	optKubeconfig   = "kubeconfig"          // remote mode: the kubeconfig holding context
 	optRegistry     = "registry"            // remote mode: where images built for the cluster are pushed
 	optServices     = "services"            // a kind-aws services config: its stand-ins, per run
-	optKindAWS      = "kind-aws"            // the kind-aws binary
+	optKindAWS      = "kind-aws"            // a kind-aws binary to run instead of the pinned one
 	optNodeSelector = "node-selector"       // modes: host node labels every run pod needs, k=v,k=v
 	optTolerations  = "tolerations"         // modes: host taints every run pod tolerates, key=value:Effect or key:Effect
 	prefReadyPath   = "ready-path."         // ready-path.<service>=/path
@@ -69,7 +69,7 @@ type options struct {
 func parseOptions(opts map[string]string, base string) (options, error) {
 	o := options{
 		bin:        "kind-compose",
-		kindAWS:    "kind-aws",
+		kindAWS:    "", // the kind-aws internal/kindaws pins, through kind-compose
 		chaosMesh:  true,
 		prometheus: true,
 		readyPath:  map[string]string{},

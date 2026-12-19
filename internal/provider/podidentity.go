@@ -55,7 +55,7 @@ func (p *Provider) podIdentityPlan(
 	if err != nil || len(as) == 0 {
 		return nil, err
 	}
-	_, err = p.kindAWS(m.KindAWS).PodIdentityList(ctx, m.Host, "")
+	_, err = p.kindAWS(m.KindAWS, m.KindCompose).PodIdentityList(ctx, m.Host, "")
 	if errors.Is(err, kindaws.ErrNoPodIdentity) && o.cluster == "" {
 		pr.Step("host " + m.Host.Context + " has no kind-aws Pod Identity: podIdentity entries get static keys only")
 		return nil, nil
@@ -140,7 +140,7 @@ func (p *Provider) createAssociations(
 		}
 		pr.Step(fmt.Sprintf("kind-aws pod-identity create: %s/%s in vcluster %s is %s/%s on %s",
 			m.Name, sa, m.Name, m.Name, hostSA, m.Host.Context))
-		if err := p.kindAWS(m.KindAWS).PodIdentityCreate(ctx, m.Host, path,
+		if err := p.kindAWS(m.KindAWS, m.KindCompose).PodIdentityCreate(ctx, m.Host, path,
 			func(l string) { pr.Log("kind-aws", l) }); err != nil {
 			return err
 		}
@@ -165,7 +165,7 @@ func waitServiceAccount(ctx context.Context, cs kubernetes.Interface, ns, name s
 // failed Provision made before it stopped. A host without kind-aws's Pod
 // Identity has none.
 func (p *Provider) deleteAssociations(ctx context.Context, m *modeRecord, pr sdk.Progress) error {
-	ka := p.kindAWS(m.KindAWS)
+	ka := p.kindAWS(m.KindAWS, m.KindCompose)
 	list, err := ka.PodIdentityList(ctx, m.Host, m.Name)
 	if errors.Is(err, kindaws.ErrNoPodIdentity) {
 		return nil

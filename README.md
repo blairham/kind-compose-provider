@@ -165,7 +165,7 @@ Not run on EKS yet: `NetworkPartitionRecovery`, `DeclaredEnvironmentRecovery` an
 | `context`, `kubeconfig` | remote mode: the existing cluster that hosts each run's vcluster |
 | `registry` | either mode: where images the project builds are pushed for the vcluster to pull |
 | `services` | either mode: a kind-aws.yml whose `rds`, `elasticache` and `msk` stand-ins each run gets, and whose `podIdentity` entries are its Pod Identity associations on a kind-aws host |
-| `kind-aws` | the kind-aws binary (default: on PATH) |
+| `kind-aws` | a kind-aws binary to run instead of the pinned one. Unset, the provider runs the kind-aws release it pins (`internal/kindaws/pin/kind-compose.lock`) through `kind-compose plugin exec`, which fetches and verifies the signed plugin: no kind-aws install, but kind-compose v0.6.0 or later |
 | `node-selector` | either mode: host node labels the run's vcluster and every pod it syncs must land on, `key=value,...` |
 | `tolerations` | either mode: host taints they tolerate, `key=value:Effect` or `key:Effect`, comma-separated |
 

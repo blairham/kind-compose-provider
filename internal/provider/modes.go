@@ -4,6 +4,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,11 +50,48 @@ type KindAWS interface {
 	PodIdentityDelete(ctx context.Context, c kindaws.Cluster, id string, line func(string)) error
 }
 
-func (p *Provider) kindAWS(bin string) KindAWS {
+// kindAWS is the kind-aws a run uses: bin when the kind-aws option named one,
+// else the release internal/kindaws pins, run by kindCompose (its lock is
+// written under the state dir).
+func (p *Provider) kindAWS(bin, kindCompose string) KindAWS {
 	if p.KindAWS != nil {
 		return p.KindAWS(bin)
 	}
-	return kindaws.CLI{Bin: bin}
+	if bin != "" {
+		return kindaws.CLI{Bin: bin}
+	}
+	ka, err := kindaws.Pinned(filepath.Join(p.StateDir, "kind-aws"), cmp.Or(kindCompose, "kind-compose"))
+	if err != nil {
+		return failedKindAWS{err}
+	}
+	return ka
+}
+
+// failedKindAWS is a kind-aws that could not be set up: every call says why.
+type failedKindAWS struct{ err error }
+
+func (f failedKindAWS) Create(context.Context, string, func(string)) error { return f.err }
+
+func (f failedKindAWS) Kubeconfig(context.Context, string) (string, error) { return "", f.err }
+
+func (f failedKindAWS) ServicesInstall(context.Context, kindaws.Cluster, string, string, func(string)) error {
+	return f.err
+}
+
+func (f failedKindAWS) ServicesUninstall(context.Context, kindaws.Cluster, string, func(string)) error {
+	return f.err
+}
+
+func (f failedKindAWS) PodIdentityList(context.Context, kindaws.Cluster, string) ([]kindaws.Association, error) {
+	return nil, f.err
+}
+
+func (f failedKindAWS) PodIdentityCreate(context.Context, kindaws.Cluster, string, func(string)) error {
+	return f.err
+}
+
+func (f failedKindAWS) PodIdentityDelete(context.Context, kindaws.Cluster, string, func(string)) error {
+	return f.err
 }
 
 func (p *Provider) kube(c kindaws.Cluster) (kubernetes.Interface, error) {
@@ -92,12 +130,14 @@ func restConfig(c kindaws.Cluster) (*rest.Config, error) {
 // modeRecord is what Teardown needs of a mode run, besides kind-compose's
 // project: the host, and the vcluster on it.
 type modeRecord struct {
-	Host     kindaws.Cluster `json:"host"`
-	KindAWS  string          `json:"kindAWS,omitempty"`
-	Name     string          `json:"name"`     // the vcluster, and its host namespace
-	Port     int             `json:"port"`     // its API's local forward
-	Services bool            `json:"services"` // kind-aws's stand-ins installed in it
-	Merged   bool            `json:"merged"`   // its context is in the user's kubeconfig
+	Host    kindaws.Cluster `json:"host"`
+	KindAWS string          `json:"kindAWS,omitempty"` // "": the pinned one, through KindCompose
+	// KindCompose runs the pinned kind-aws.
+	KindCompose string `json:"kindCompose,omitempty"`
+	Name        string `json:"name"`     // the vcluster, and its host namespace
+	Port        int    `json:"port"`     // its API's local forward
+	Services    bool   `json:"services"` // kind-aws's stand-ins installed in it
+	Merged      bool   `json:"merged"`   // its context is in the user's kubeconfig
 	// PodIdentity: the vcluster syncs ServiceAccounts to the host, and the
 	// run's Pod Identity associations are made there (podidentity.go).
 	PodIdentity bool `json:"podIdentity,omitempty"`
@@ -141,7 +181,7 @@ func (p *Provider) cluster(ctx context.Context, o options, pr sdk.Progress) (kin
 	if err := os.WriteFile(cfg, localClusterConfig(o.cluster), 0o600); err != nil {
 		return kindaws.Cluster{}, err
 	}
-	ka := p.kindAWS(o.kindAWS)
+	ka := p.kindAWS(o.kindAWS, o.bin)
 	path, err := ka.Kubeconfig(ctx, cfg)
 	if err != nil {
 		return kindaws.Cluster{}, err
