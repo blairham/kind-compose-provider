@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	sdk "github.com/blairham/chaos-lab/sdk/go/provider"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
@@ -104,8 +105,10 @@ func (p *Provider) hostPrometheus(ctx context.Context, m *modeRecord, o options,
 		}
 		svc, port := rest[0], rest[1]
 		if _, err := strconv.Atoi(port); err != nil {
-			return nil, fmt.Errorf("provider option %s=%s: the host Service's port must be a number to relay it",
-				optPromEndpoint, o.promEndpoint)
+			// A named port is the host Service's: the relay dials its number.
+			if port, err = p.servicePort(ctx, m.Host, ns, svc, port); err != nil {
+				return nil, fmt.Errorf("provider option %s=%s: %w", optPromEndpoint, o.promEndpoint, err)
+			}
 		}
 		return &promRelay{fromHost: map[string]string{ns + "/" + svc: "monitoring/prometheus-host"}, port: port}, nil
 	}
@@ -121,6 +124,24 @@ func (p *Provider) hostPrometheus(ctx context.Context, m *modeRecord, o options,
 	}
 	pr.Step("Prometheus on " + m.Host.Context + ": " + addons.PrometheusEndpoint)
 	return &promRelay{fromHost: map[string]string{"monitoring/prometheus": "monitoring/prometheus-host"}, port: "80"}, nil
+}
+
+// servicePort is the number of the host Service's port named name.
+func (p *Provider) servicePort(ctx context.Context, host kindaws.Cluster, ns, svc, name string) (string, error) {
+	cs, err := p.kube(host)
+	if err != nil {
+		return "", err
+	}
+	s, err := cs.CoreV1().Services(ns).Get(ctx, svc, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("the host Service: %w", err)
+	}
+	for _, sp := range s.Spec.Ports {
+		if sp.Name == name {
+			return strconv.Itoa(int(sp.Port)), nil
+		}
+	}
+	return "", fmt.Errorf("the host Service %s/%s has no port named %s", ns, svc, name)
 }
 
 // cutService splits <namespace>/<service>:<port>.
