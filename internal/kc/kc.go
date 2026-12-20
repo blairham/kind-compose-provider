@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -103,6 +104,8 @@ func (p Project) args() []string {
 type CLI struct {
 	// Bin is the binary: a path, or a name looked up on PATH.
 	Bin string
+	// Env is added to this process's environment for every run.
+	Env []string
 }
 
 // Up is `kind-compose up -d --wait`. Every output line goes to line.
@@ -126,6 +129,7 @@ func (c CLI) Describe(ctx context.Context, p Project) (*Description, error) {
 		c.Bin,
 		append(p.args(), "describe")...,
 	) //nolint:gosec // the configured kind-compose binary
+	c.env(cmd)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("kind-compose describe: %w: %s", err, strings.TrimSpace(errb.String()))
@@ -140,10 +144,18 @@ func (c CLI) Describe(ctx context.Context, p Project) (*Description, error) {
 	return &d, nil
 }
 
+// env gives cmd this process's environment and Env.
+func (c CLI) env(cmd *exec.Cmd) {
+	if len(c.Env) > 0 {
+		cmd.Env = append(os.Environ(), c.Env...)
+	}
+}
+
 // stream runs kind-compose, handing every line of its output to line, and
 // returns its error with the last lines it wrote.
 func (c CLI) stream(ctx context.Context, line func(string), args ...string) error {
 	cmd := exec.CommandContext(ctx, c.Bin, args...) //nolint:gosec // the configured kind-compose binary
+	c.env(cmd)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	tail := &lastLines{n: 10}

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	sdk "github.com/blairham/chaos-lab/sdk/go/provider"
@@ -43,10 +44,7 @@ import (
 type KindAWS interface {
 	Create(ctx context.Context, config string, line func(string)) error
 	Kubeconfig(ctx context.Context, config string) (string, error)
-	ServicesInstall(ctx context.Context, c kindaws.Cluster, namespace, file string, line func(string)) error
-	ServicesUninstall(ctx context.Context, c kindaws.Cluster, namespace string, line func(string)) error
 	PodIdentityList(ctx context.Context, c kindaws.Cluster, namespace string) ([]kindaws.Association, error)
-	PodIdentityCreate(ctx context.Context, c kindaws.Cluster, file string, line func(string)) error
 	PodIdentityDelete(ctx context.Context, c kindaws.Cluster, id string, line func(string)) error
 }
 
@@ -74,20 +72,8 @@ func (f failedKindAWS) Create(context.Context, string, func(string)) error { ret
 
 func (f failedKindAWS) Kubeconfig(context.Context, string) (string, error) { return "", f.err }
 
-func (f failedKindAWS) ServicesInstall(context.Context, kindaws.Cluster, string, string, func(string)) error {
-	return f.err
-}
-
-func (f failedKindAWS) ServicesUninstall(context.Context, kindaws.Cluster, string, func(string)) error {
-	return f.err
-}
-
 func (f failedKindAWS) PodIdentityList(context.Context, kindaws.Cluster, string) ([]kindaws.Association, error) {
 	return nil, f.err
-}
-
-func (f failedKindAWS) PodIdentityCreate(context.Context, kindaws.Cluster, string, func(string)) error {
-	return f.err
 }
 
 func (f failedKindAWS) PodIdentityDelete(context.Context, kindaws.Cluster, string, func(string)) error {
@@ -228,16 +214,31 @@ func (p *Provider) reachable(ctx context.Context, c kindaws.Cluster) error {
 // modeProject points kind-compose at the mode's cluster: the run's own
 // kind-compose.yml with one target, and the project's compose files.
 // The file is written to path; the target is vc's context, namespace ns.
+// With services, the target is kind-aws's instead (provider: kind-aws), whose
+// kind-aws.yml (servicesPath, written once the host is known) adopts vc: up
+// then installs the stand-ins and the run's Pod Identity before the project,
+// and down removes them. The lock it pins is written beside path.
 func modeProject(path, ns string, vc kindaws.Cluster, proj kc.Project, o options, base string) (kc.Project, error) {
 	files, err := composeFiles(proj, base)
 	if err != nil {
 		return proj, err
 	}
 	target := map[string]any{"context": vc.Context, "kubeconfig": vc.Kubeconfig, "namespace": ns}
+	doc := map[string]any{}
+	if o.services != "" {
+		target = map[string]any{"provider": "kind-aws", "config": servicesPath(path), "namespace": ns}
+		if doc["requires"], err = kindaws.Requires(); err != nil {
+			return proj, err
+		}
+		if lerr := kindaws.WriteLock(filepath.Dir(path)); lerr != nil {
+			return proj, lerr
+		}
+	}
 	if o.registry != "" {
 		target["registry"] = o.registry
 	}
-	b, err := yaml.Marshal(map[string]any{"targets": map[string]any{modeTarget: target}})
+	doc["targets"] = map[string]any{modeTarget: target}
+	b, err := yaml.Marshal(doc)
 	if err != nil {
 		return proj, err
 	}
@@ -249,6 +250,11 @@ func modeProject(path, ns string, vc kindaws.Cluster, proj kc.Project, o options
 	}
 	proj.Config, proj.Target, proj.Files = path, "", files
 	return proj, nil
+}
+
+// servicesPath is the run's kind-aws.yml, beside its kind-compose.yml.
+func servicesPath(kindComposeYML string) string {
+	return strings.TrimSuffix(kindComposeYML, ".kind-compose.yml") + ".kind-aws.yml"
 }
 
 // How long a cluster gets to answer, and a deleted namespace to go.

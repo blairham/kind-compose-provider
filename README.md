@@ -55,10 +55,11 @@ context never changes). Then, inside the vcluster:
    vcluster reaches it through a relay (`prometheus-endpoint=<namespace>/<service>:<port>` names the
    host's Prometheus on a remote host instead; without it, scenarios that need container usage are
    skipped);
-3. with `services=<kind-aws.yml>`, kind-aws's RDS, ElastiCache and MSK stand-ins
-   (`kind-aws services install`), in the run's namespace, at the AWS names the file declares, with their
-   names in the vcluster's own CoreDNS;
-4. the project, with kind-compose, as a `context:` target.
+3. the project, with kind-compose, as a `context:` target. With `services=<kind-aws.yml>` it is a
+   `provider: kind-aws` target instead, whose kind-aws.yml (`runs/<run id>.kind-aws.yml`) is the services
+   file adopting the run's vcluster. kind-compose fetches the kind-aws release this provider pins,
+   verifies it, and has it install the RDS, ElastiCache, MSK and S3 stand-ins in the run's namespace, at
+   the AWS names the file declares (with their names in the vcluster's own CoreDNS), before the project.
 
 The descriptor names the vcluster's context, and, with `services`, chaos-lab's `redis` and `kafka`
 endpoints: the first ElastiCache replication group (TLS checked against its primary endpoint name, with
@@ -71,16 +72,16 @@ guarded open listener (SASL/SCRAM with the first `scramSecrets` user, else TLS, 
 [...]}`). Each names a ServiceAccount in the run's namespace, where the project runs (the entry's `namespace:` is
 what the same file means on EKS and is not read here); give a service that ServiceAccount with kind-compose's
 `x-kind-compose: {serviceAccount: <name>}`. When the host has kind-aws's Pod Identity (a kind-aws cluster made by
-kind-aws after v0.4.0; a local host must have it), the provider:
+kind-aws after v0.4.0):
 
-1. installs the run's vcluster with ServiceAccount sync to the host (`sync.toHost.serviceAccounts.enabled`), so each
-   synced pod runs as a host ServiceAccount of its own, `<name>-x-<run id>-x-<run id>` in the run's host namespace
-   (vcluster's naming, hashed past 63 characters), and copies the host's S3 stand-in (`kind-aws/s3`) into the
-   vcluster under the same name, so the `AWS_ENDPOINT_URL_S3` given to its pods resolves;
-2. creates each ServiceAccount in the vcluster, waits for it to reach the host, and associates the host one with
-   the entry's role and grants (`kind-aws pod-identity create -context <host> -f <entry>`), before the project is up,
-   so its pods get EKS's credentials from the start;
-3. at Teardown (also after a failed Provision), deletes every association made for the run's host namespace
+1. the provider installs the run's vcluster with ServiceAccount sync to the host
+   (`sync.toHost.serviceAccounts.enabled`), so each synced pod runs as a host ServiceAccount of its own,
+   `<name>-x-<run id>-x-<run id>` in the run's host namespace (vcluster's naming, hashed past 63 characters);
+2. the run's kind-aws.yml says where the vcluster runs (`vcluster:`), and kind-aws does the rest, as it does for
+   kind-compose's own vclusters: it creates each ServiceAccount, associates its host copy on the host, points those
+   pods at the run's own S3 and STS, and has the run's stand-ins accept their sessions, before the project is up;
+3. `kind-compose down` removes the associations. At Teardown (also after a failed Provision, or when the vcluster
+   could not be reached) the provider deletes any still made for the run's host namespace
    (`kind-aws pod-identity list -namespace <run id>`, then `delete`).
 
 On a remote host without kind-aws's Pod Identity (EKS itself, or a plain cluster), the entries only give the
@@ -165,7 +166,7 @@ Not run on EKS yet: `NetworkPartitionRecovery`, `DeclaredEnvironmentRecovery` an
 | `context`, `kubeconfig` | remote mode: the existing cluster that hosts each run's vcluster |
 | `registry` | either mode: where images the project builds are pushed for the vcluster to pull |
 | `services` | either mode: a kind-aws.yml whose `rds`, `elasticache` and `msk` stand-ins each run gets, and whose `podIdentity` entries are its Pod Identity associations on a kind-aws host |
-| `kind-aws` | a kind-aws binary to run instead of the pinned one. Unset, the provider runs the kind-aws release it pins (`internal/kindaws/pin/kind-compose.lock`) through `kind-compose plugin exec`, which fetches and verifies the signed plugin: no kind-aws install, but kind-compose v0.6.0 or later |
+| `kind-aws` | a kind-aws binary (v0.12.0 or later) to run instead of the pinned one: kind-compose runs it as its kind-aws target through a dev override, and the provider runs it for `create` and for what a run left on its host. Unset, the provider uses the kind-aws release it pins (`internal/kindaws/pin/kind-compose.lock`), which kind-compose fetches and verifies: no kind-aws install, but kind-compose v0.8.0 or later |
 | `node-selector` | either mode: host node labels the run's vcluster and every pod it syncs must land on, `key=value,...` |
 | `tolerations` | either mode: host taints they tolerate, `key=value:Effect` or `key:Effect`, comma-separated |
 

@@ -22,13 +22,7 @@ func TestPinnedRunsKindAWSThroughKindCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ierr := c.ServicesInstall(
-		t.Context(),
-		Cluster{Kubeconfig: "/k", Context: "ctx"},
-		"ns",
-		"/f.yml",
-		nil,
-	); ierr != nil {
+	if ierr := c.PodIdentityDelete(t.Context(), Cluster{Kubeconfig: "/k", Context: "ctx"}, "a-1", nil); ierr != nil {
 		t.Fatal(ierr)
 	}
 	b, err := os.ReadFile(out)
@@ -40,7 +34,7 @@ func TestPinnedRunsKindAWSThroughKindCompose(t *testing.T) {
 	if len(lines) != 2 || (lines[0] != dir && lines[0] != resolved) {
 		t.Fatalf("ran in %q, want %s", lines, dir)
 	}
-	want := "plugin exec kind-aws -- services install -context ctx -kubeconfig /k -namespace ns -f /f.yml"
+	want := "plugin exec kind-aws -- pod-identity delete -context ctx -kubeconfig /k -association-id a-1"
 	if lines[1] != want {
 		t.Errorf("args = %q, want %q", lines[1], want)
 	}

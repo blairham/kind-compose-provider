@@ -20,6 +20,7 @@ import (
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
 	"github.com/blairham/kind-compose-provider/internal/vcluster"
 	"github.com/blairham/kind-compose-provider/pkg/chaosmesh"
+	"github.com/blairham/kind-compose-provider/pkg/services"
 )
 
 // VCluster stands a run's vcluster up and down; the Helm SDK satisfies it
@@ -142,49 +143,55 @@ func cutService(s string) (string, [2]string, bool) {
 // endpoints. Every step is recorded first, so Teardown undoes a partial one.
 func (p *Provider) provisionMode(
 	ctx context.Context, runID string, rec *record, o options, pr sdk.Progress,
-) (string, map[string]string, error) {
+) (string, error) {
 	m := rec.Mode
 	relay, rerr := p.hostPrometheus(ctx, m, o, pr)
 	if rerr != nil {
-		return "", nil, rerr
+		return "", rerr
 	}
 	var fromHost map[string]string
 	if relay != nil {
 		fromHost = relay.fromHost
 	}
-	associations, err := p.podIdentityPlan(ctx, m, o, pr)
-	if err != nil {
-		return "", nil, err
-	}
-	if len(associations) > 0 {
-		// Recorded before the vcluster: Teardown deletes the run's
-		// associations whatever stage Provision stopped at.
-		m.PodIdentity = true
-		if fromHost, err = p.hostS3(ctx, m, fromHost); err != nil {
-			return "", nil, err
+	if m.Services {
+		as, err := services.Associations(o.services)
+		if err != nil {
+			return "", err
 		}
-		if err := p.saveRecord(runID, *rec); err != nil {
-			return "", nil, err
+		// Recorded before the vcluster: the vcluster then syncs ServiceAccounts
+		// to its host, where kind-aws associates them, and Teardown deletes
+		// the run's associations whatever stage Provision stopped at.
+		if m.PodIdentity = len(as) > 0; m.PodIdentity {
+			if err := p.saveRecord(runID, *rec); err != nil {
+				return "", err
+			}
 		}
 	}
 	if err := p.standUp(ctx, runID, rec, fromHost, pr); err != nil {
-		return "", nil, err
+		return "", err
 	}
-	if len(associations) > 0 {
-		if err := p.createAssociations(ctx, runID, m, associations, pr); err != nil {
-			return "", nil, err
+	if m.Services {
+		path, err := p.runFile(runID, ".kind-aws.yml")
+		if err != nil {
+			return "", err
 		}
+		if err := kindaws.WriteServices(path, o.services, kindaws.Adoption{
+			VCluster: p.vc(m), Name: m.Name, Host: m.Host,
+		}); err != nil {
+			return "", err
+		}
+		pr.Step(fmt.Sprintf("kind-aws target: the services into vcluster %s, its Pod Identity on %s", m.Name, m.Host.Context))
 	}
 	if o.chaosMesh {
 		// The daemon only on nodes holding the run's pods, which markRun
 		// names as they land, however many nodes the vcluster syncs.
 		res, err := p.ensure(ctx, chaosmesh.Cluster(p.vc(m)), o.chaosMeshVer, chaosmesh.DaemonOnNamed)
 		if err != nil {
-			return "", nil, err
+			return "", err
 		}
 		pr.Step(fmt.Sprintf("Chaos Mesh in vcluster %s: %s (its daemon only on nodes holding the run's pods)", m.Name, res))
 		if err := p.markRun(ctx, m); err != nil {
-			return "", nil, err
+			return "", err
 		}
 	}
 	prom := o.promEndpoint
@@ -198,24 +205,12 @@ func (p *Provider) provisionMode(
 			addons.Cluster(p.vc(m)),
 			addons.PrometheusRelay("prometheus-host.monitoring.svc:"+relay.port),
 		); err != nil {
-			return "", nil, err
+			return "", err
 		}
 		prom = addons.PrometheusEndpoint
 		pr.Step("Prometheus relay in vcluster " + m.Name + ": " + prom)
 	}
-	var eps map[string]string
-	if m.Services {
-		pr.Step(fmt.Sprintf("kind-aws services install -context %s -namespace %s", vcContext(m.Name), m.Name))
-		if err := p.kindAWS(m.KindAWS, m.KindCompose).ServicesInstall(ctx, p.vc(m), m.Name, o.services,
-			func(l string) { pr.Log("kind-aws", l) }); err != nil {
-			return "", nil, err
-		}
-		var err error
-		if eps, err = p.serviceEndpoints(ctx, m, o.services); err != nil {
-			return "", nil, err
-		}
-	}
-	return prom, eps, nil
+	return prom, nil
 }
 
 // standUp installs the run's vcluster, forwards its API here and merges its
@@ -388,7 +383,11 @@ func (p *Provider) teardownMode(ctx context.Context, r *record, pr sdk.Progress)
 		if err == nil && p.reachable(ctx, p.vc(m)) == nil {
 			pr.Step("kind-compose down -v " + m.Name)
 			down, cancel := half(ctx)
-			errs = append(errs, p.kc(r.Bin).Down(down, r.Project, func(l string) { pr.Log("kind-compose", l) }))
+			if run, kerr := p.kcFor(r.Bin, m.Name, m); kerr != nil {
+				errs = append(errs, kerr)
+			} else {
+				errs = append(errs, run.Down(down, r.Project, func(l string) { pr.Log("kind-compose", l) }))
+			}
 			cancel()
 		} else {
 			pr.Step("vcluster " + m.Name + " cannot be reached: not running kind-compose down in it")

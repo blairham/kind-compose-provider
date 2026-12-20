@@ -34,10 +34,18 @@ type fakeKC struct {
 	calls []string
 	projs []kc.Project
 	bins  []string
+	// onUp, when set, is what up does in the cluster (a mode test: kind-aws's
+	// target installing the instance).
+	onUp func(kc.Project) error
 }
 
 func (f *fakeKC) Up(_ context.Context, p kc.Project, line func(string)) error {
 	f.calls, f.projs = append(f.calls, "up"), append(f.projs, p)
+	if f.onUp != nil {
+		if err := f.onUp(p); err != nil {
+			return err
+		}
+	}
 	line("✔ Container api-1  Started")
 	return f.upErr
 }

@@ -197,14 +197,22 @@ func (p *Provider) Provision(
 	var eps map[string]string
 	var prom string
 	if rec.Mode != nil {
-		if prom, eps, err = p.provisionMode(ctx, req.GetRunId(), &rec, o, pr); err != nil {
+		if prom, err = p.provisionMode(ctx, req.GetRunId(), &rec, o, pr); err != nil {
 			return nil, err
 		}
 	}
-	run := p.kc(o.bin)
+	run, err := p.kcFor(o.bin, req.GetRunId(), rec.Mode)
+	if err != nil {
+		return nil, err
+	}
 	pr.Step("kind-compose up " + req.GetRunId())
 	if uerr := run.Up(ctx, proj, func(l string) { pr.Log("kind-compose", l) }); uerr != nil {
 		return nil, uerr
+	}
+	if rec.Mode != nil && rec.Mode.Services {
+		if eps, err = p.serviceEndpoints(ctx, rec.Mode, o.services); err != nil {
+			return nil, err
+		}
 	}
 	d, err := run.Describe(ctx, proj)
 	if err != nil {
@@ -247,6 +255,24 @@ func (p *Provider) settle(
 		return "", err
 	}
 	return p.addons(ctx, d, o, pr)
+}
+
+// kcFor is the kind-compose a run uses: with a kind-aws binary named (the
+// kind-aws option, in a mode with services), kind-compose runs it as kind-aws
+// in place of the pinned release, through a dev override beside the record.
+func (p *Provider) kcFor(bin, runID string, m *modeRecord) (KindCompose, error) {
+	if p.KindCompose != nil || m == nil || m.KindAWS == "" || !m.Services {
+		return p.kc(bin), nil
+	}
+	path, err := p.runFile(runID, ".dev.yml")
+	if err != nil {
+		return nil, err
+	}
+	env, err := kindaws.DevOverride(path, m.KindAWS)
+	if err != nil {
+		return nil, err
+	}
+	return kc.CLI{Bin: bin, Env: env}, nil
 }
 
 // prepareMode readies a local or remote run: its cluster (created, for
