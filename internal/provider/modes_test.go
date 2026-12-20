@@ -29,15 +29,14 @@ import (
 )
 
 // fakeKindAWS stands in for kind-aws: create makes the cluster reachable,
-// services install leaves an instance in the fake cluster as kind-aws does
-// (its namespace, state and CA), and uninstall removes it.
+// and install, which kind-compose's up runs through the kind-aws target,
+// leaves an instance in the fake cluster as kind-aws does (its namespace,
+// state and CA).
 type fakeKindAWS struct {
 	cs           *fake.Clientset
 	installErr   error
 	noPI         bool                  // the host has no kind-aws Pod Identity
 	associations []kindaws.Association // the host's
-	created      []string              // the files pod-identity create was given
-	ids          int
 	kubeconfig   string
 	calls        []string
 	exists       bool
@@ -54,8 +53,8 @@ func (f *fakeKindAWS) Create(_ context.Context, config string, _ func(string)) e
 
 func (f *fakeKindAWS) Kubeconfig(context.Context, string) (string, error) { return f.kubeconfig, nil }
 
-func (f *fakeKindAWS) ServicesInstall(ctx context.Context, c kindaws.Cluster, ns, file string, _ func(string)) error {
-	f.calls = append(f.calls, "install "+c.Context+" "+ns+" "+filepath.Base(file))
+func (f *fakeKindAWS) install(ctx context.Context, ns string) error {
+	f.calls = append(f.calls, "install "+ns)
 	_, err := f.cs.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}},
 		metav1.CreateOptions{})
 	if err != nil && !apierrors.IsAlreadyExists(err) { // kind-aws creates it when missing
@@ -77,13 +76,6 @@ func (f *fakeKindAWS) ServicesInstall(ctx context.Context, c kindaws.Cluster, ns
 		Data:       map[string][]byte{"ca.crt": []byte("PEM")},
 	}, metav1.CreateOptions{})
 	return err
-}
-
-func (f *fakeKindAWS) ServicesUninstall(ctx context.Context, c kindaws.Cluster, ns string, _ func(string)) error {
-	f.calls = append(f.calls, "uninstall "+c.Context+" "+ns)
-	_ = f.cs.CoreV1().ConfigMaps(ns).Delete(ctx, services.StateConfigMap, metav1.DeleteOptions{})
-	_ = f.cs.CoreV1().Secrets(ns).Delete(ctx, services.CASecret, metav1.DeleteOptions{})
-	return nil
 }
 
 const servicesYAML = `elasticache:
@@ -184,6 +176,13 @@ func newModeTest(t *testing.T, existing bool) *modeTest {
 	m.ka = &fakeKindAWS{cs: inner, kubeconfig: filepath.Join(m.work, "kubeconfig"), exists: existing}
 	m.vc = &fakeVC{host: fake.NewClientset()}
 	p.KindAWS = func(string) KindAWS { return m.ka }
+	m.f.onUp = func(proj kc.Project) error {
+		b, err := os.ReadFile(proj.Config)
+		if err != nil || !strings.Contains(string(b), "provider: kind-aws") {
+			return err
+		}
+		return m.ka.install(t.Context(), "chaos-abc")
+	}
 	p.VClusters = m.vc
 	ensure := p.EnsureChaosMesh
 	p.EnsureChaosMesh = func(ctx context.Context, c chaosmesh.Cluster, o chaosmesh.Options) (chaosmesh.Result, error) {
@@ -246,7 +245,8 @@ func TestLocalModeRunsInAVCluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(m.ka.calls, []string{"create lab-aws.yml", "install vcluster-chaos-abc chaos-abc kind-aws.yml"}) {
+	// The install is kind-compose up's, through the kind-aws target.
+	if !slices.Equal(m.ka.calls, []string{"create lab-aws.yml", "install chaos-abc"}) {
 		t.Errorf("kind-aws calls = %q", m.ka.calls)
 	}
 	if !slices.Equal(m.vc.calls, []string{"install chaos-abc on kind-lab-aws"}) ||
@@ -274,7 +274,7 @@ func TestLocalModeRunsInAVCluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"context: vcluster-chaos-abc", "namespace: chaos-abc", "chaos-abc.kubeconfig"} {
+	for _, want := range []string{"provider: kind-aws", "namespace: chaos-abc", "chaos-abc.kind-aws.yml"} {
 		if !strings.Contains(string(kcYAML), want) {
 			t.Errorf("run's kind-compose.yml lacks %q:\n%s", want, kcYAML)
 		}
@@ -338,7 +338,7 @@ func TestRemoteModeUsesTheContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(m.ka.calls, []string{"install vcluster-chaos-abc chaos-abc kind-aws.yml"}) {
+	if !slices.Equal(m.ka.calls, []string{"install chaos-abc"}) {
 		t.Errorf("kind-aws calls = %q; want only the install", m.ka.calls)
 	}
 	if !slices.Equal(m.vc.calls, []string{"install chaos-abc on dev"}) ||
@@ -396,16 +396,15 @@ func TestRemoteModeRefusesAnUnreachableContext(t *testing.T) {
 	}
 }
 
-// A provision that fails installing the stand-ins is still torn down
-// completely: the vcluster, its namespace and its context.
+// A provision that fails installing the stand-ins (in up, through the
+// kind-aws target) is still torn down completely: the vcluster, its
+// namespace and its context, after a down that removes what kind-aws made.
 func TestFailedInstallIsTornDown(t *testing.T) {
 	m := newModeTest(t, true)
 	m.ka.installErr = errors.New("msk did not become ready")
-	if _, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err == nil {
-		t.Fatal("provision succeeded with a failed install")
-	}
-	if slices.Contains(m.f.calls, "up") {
-		t.Error("kind-compose up ran after a failed install")
+	if _, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err == nil ||
+		!strings.Contains(err.Error(), "msk did not become ready") {
+		t.Fatalf("provision = %v; want the failed install", err)
 	}
 	m.teardown(t)
 	if m.hostNamespace(t) {

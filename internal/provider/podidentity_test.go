@@ -12,10 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
 	"github.com/blairham/kind-compose-provider/internal/kindaws"
@@ -35,23 +32,6 @@ func (f *fakeKindAWS) PodIdentityList(_ context.Context, c kindaws.Cluster, ns s
 	return out, nil
 }
 
-func (f *fakeKindAWS) PodIdentityCreate(_ context.Context, c kindaws.Cluster, file string, _ func(string)) error {
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	var a kindaws.Association
-	if err := yaml.Unmarshal(b, &a); err != nil {
-		return err
-	}
-	f.ids++
-	a.AssociationID, a.Runtime = fmt.Sprintf("a-%d", f.ids), true
-	f.associations = append(f.associations, a)
-	f.created = append(f.created, string(b))
-	f.calls = append(f.calls, "pod-identity create "+c.Context+" "+a.Namespace+"/"+a.ServiceAccount)
-	return nil
-}
-
 func (f *fakeKindAWS) PodIdentityDelete(_ context.Context, c kindaws.Cluster, id string, _ func(string)) error {
 	f.calls = append(f.calls, "pod-identity delete "+c.Context+" "+id)
 	n := len(f.associations)
@@ -62,157 +42,109 @@ func (f *fakeKindAWS) PodIdentityDelete(_ context.Context, c kindaws.Cluster, id
 	return nil
 }
 
-// The services config with a podIdentity: entry, whose namespace is what
-// the file means on EKS.
+// The services config with a podIdentity: entry.
 const piServicesYAML = servicesYAML + `podIdentity:
   - namespace: app
     serviceAccount: data-sync
     roleArn: arn:aws:iam::000000000000:role/data-sync
-    s3: {read: [my-bucket]}
 `
 
-// hostSA is data-sync's host ServiceAccount, as vcluster names it.
-const hostSA = "data-sync-x-chaos-abc-x-chaos-abc"
-
-func newPITest(t *testing.T, s3 bool) *modeTest {
+func newPITest(t *testing.T) *modeTest {
 	t.Helper()
 	m := newModeTest(t, true)
 	if err := os.WriteFile(filepath.Join(m.work, "kind-aws.yml"), []byte(piServicesYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// What the vcluster's syncer makes once the ServiceAccount exists in it.
-	if _, err := m.vc.host.CoreV1().ServiceAccounts("chaos-abc").Create(t.Context(),
-		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: hostSA, Namespace: "chaos-abc"}},
-		metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if s3 {
-		if _, err := m.vc.host.CoreV1().Services("kind-aws").Create(t.Context(),
-			&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "s3", Namespace: "kind-aws"}},
-			metav1.CreateOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	return m
 }
 
-// On a kind-aws host, the run's vcluster syncs ServiceAccounts, the
-// declared ServiceAccount is made in the run's namespace, and its host
-// ServiceAccount is associated with the entry's role and grants; the S3
-// stand-in is copied in; Teardown deletes the association and only it.
-func TestPodIdentityAssociatesTheHostServiceAccount(t *testing.T) {
-	m := newPITest(t, true)
-	other := kindaws.Association{Namespace: "elsewhere", ServiceAccount: "x", AssociationID: "a-other", Runtime: true}
-	m.ka.associations = []kindaws.Association{other}
+// A run's services and Pod Identity go through kind-aws's target: the run's
+// kind-compose.yml names it, pinned, and its kind-aws.yml adopts the run's
+// vcluster and says where that runs, so kind-aws makes the associations on
+// the host. The provider only has the vcluster sync ServiceAccounts, and
+// makes no association itself.
+func TestPodIdentityGoesThroughTheKindAWSTarget(t *testing.T) {
+	m := newPITest(t)
 	if _, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err != nil {
 		t.Fatal(err)
 	}
-	if !m.vc.sync || m.vc.fromHost["kind-aws/s3"] != "kind-aws/s3" {
-		t.Errorf("vcluster: sync %v, from host %v", m.vc.sync, m.vc.fromHost)
+	if !m.vc.sync || m.vc.fromHost["kind-aws/s3"] != "" {
+		t.Errorf("vcluster: sync %v, from host %v; want a sync and no host S3", m.vc.sync, m.vc.fromHost)
 	}
-	if _, err := m.ka.cs.CoreV1().
-		ServiceAccounts("chaos-abc").
-		Get(t.Context(), "data-sync", metav1.GetOptions{}); err != nil {
-		t.Errorf("the ServiceAccount in the vcluster: %v", err)
+	if slices.ContainsFunc(m.ka.calls, func(c string) bool { return strings.HasPrefix(c, "pod-identity") }) {
+		t.Errorf("the provider called kind-aws's Pod Identity itself: %q", m.ka.calls)
 	}
-	if len(m.ka.created) != 1 {
-		t.Fatalf("pod-identity create calls: %q", m.ka.calls)
-	}
-	var got map[string]any
-	if err := yaml.Unmarshal([]byte(m.ka.created[0]), &got); err != nil {
+	runs := filepath.Join(m.p.StateDir, "runs")
+	kcYAML, err := os.ReadFile(m.f.projs[0].Config)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got["namespace"] != "chaos-abc" || got["serviceAccount"] != hostSA ||
-		got["roleArn"] != "arn:aws:iam::000000000000:role/data-sync" ||
-		fmt.Sprint(got["s3"]) != "map[read:[my-bucket]]" {
-		t.Errorf("association handed to kind-aws: %v", got)
+	var proj struct {
+		Requires map[string]map[string]string `json:"requires"`
+		Targets  map[string]map[string]any    `json:"targets"`
 	}
-	// Created before the project: its pods are matched when they start.
-	up := slices.Index(m.f.calls, "up")
-	if up < 0 || !slices.Contains(m.ka.calls, "pod-identity create kind-lab-aws chaos-abc/"+hostSA) {
-		t.Errorf("kind-aws calls %q, kind-compose calls %q", m.ka.calls, m.f.calls)
+	if err = yaml.Unmarshal(kcYAML, &proj); err != nil {
+		t.Fatal(err)
+	}
+	tg := proj.Targets[modeTarget]
+	if tg["provider"] != "kind-aws" || tg["namespace"] != "chaos-abc" ||
+		tg["config"] != filepath.Join(runs, "chaos-abc.kind-aws.yml") || tg["context"] != nil ||
+		proj.Requires["providers"][kindaws.Address] == "" {
+		t.Errorf("run's kind-compose.yml:\n%s", kcYAML)
+	}
+	if _, err = os.Stat(filepath.Join(runs, "kind-compose.lock")); err != nil {
+		t.Errorf("no lock beside the run's kind-compose.yml: %v", err)
+	}
+	awsYAML, err := os.ReadFile(filepath.Join(runs, "chaos-abc.kind-aws.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"context: vcluster-chaos-abc", "kubeconfig: " + filepath.Join(runs, "chaos-abc.kubeconfig"),
+		"hostContext: kind-lab-aws", "hostNamespace: chaos-abc", "name: chaos-abc", "serviceAccount: data-sync",
+		"namespace: chaos-abc\n",
+	} {
+		if !strings.Contains(string(awsYAML), want) {
+			t.Errorf("run's kind-aws.yml lacks %q:\n%s", want, awsYAML)
+		}
 	}
 	m.teardown(t)
-	if !slices.Equal(m.ka.associations, []kindaws.Association{other}) {
-		t.Errorf("after teardown the host has %+v; want only the other run's", m.ka.associations)
+	if _, err := os.Stat(filepath.Join(runs, "chaos-abc.kind-aws.yml")); err == nil {
+		t.Error("the run's kind-aws.yml outlived the run")
 	}
-	if _, err := os.Stat(filepath.Join(m.p.StateDir, "runs", "chaos-abc"+podIdentityFile)); err == nil {
-		t.Error("the association file outlived the run")
-	}
-	m.teardown(t) // again: nothing left to delete, no error
 }
 
-// Provision stopping after an association was made still has Teardown
-// delete it.
-func TestFailedProvisionDeletesItsAssociations(t *testing.T) {
-	m := newPITest(t, false)
+// What down could not remove (a vcluster that could not be reached, a
+// Provision that stopped part way) Teardown deletes from the host: every
+// runtime association of the run's host namespace, and only those.
+func TestTeardownDeletesWhatTheRunLeftOnTheHost(t *testing.T) {
+	m := newPITest(t)
 	m.ka.installErr = errors.New("msk did not become ready")
 	if _, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err == nil {
 		t.Fatal("provision succeeded with a failed install")
 	}
-	if len(m.ka.associations) != 1 || m.vc.fromHost["kind-aws/s3"] != "" {
-		t.Fatalf("associations %+v, from host %v", m.ka.associations, m.vc.fromHost)
+	left := kindaws.Association{
+		Namespace: "chaos-abc", ServiceAccount: "data-sync-x-chaos-abc-x-chaos-abc",
+		AssociationID: "a-left", Runtime: true,
 	}
+	other := kindaws.Association{Namespace: "elsewhere", ServiceAccount: "x", AssociationID: "a-other", Runtime: true}
+	declared := kindaws.Association{Namespace: "chaos-abc", ServiceAccount: "y", AssociationID: "a-file"}
+	m.ka.associations = []kindaws.Association{left, other, declared}
 	m.teardown(t)
-	if len(m.ka.associations) != 0 {
-		t.Errorf("after teardown: %+v", m.ka.associations)
+	if !slices.Equal(m.ka.associations, []kindaws.Association{other, declared}) {
+		t.Errorf("after teardown the host has %+v; want the other run's and the declared one", m.ka.associations)
 	}
+	m.teardown(t) // again: nothing left to delete, no error
 }
 
-// A ServiceAccount that never reaches the host (a vcluster that does not
-// sync them, or names them otherwise) fails the run rather than making an
-// association nothing matches.
-func TestUnsyncedServiceAccountFails(t *testing.T) {
-	m := newPITest(t, false)
-	if err := m.vc.host.CoreV1().ServiceAccounts("chaos-abc").Delete(t.Context(), hostSA,
-		metav1.DeleteOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	defer func(d time.Duration) { hostSyncTimeout = d }(hostSyncTimeout)
-	hostSyncTimeout = 2 * pollInterval
-	_, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"})
-	if err == nil || !strings.Contains(err.Error(), hostSA) {
-		t.Fatalf("provision = %v; want the missing host ServiceAccount named", err)
-	}
-	if len(m.ka.created) != 0 {
-		t.Errorf("associations made: %q", m.ka.created)
-	}
-}
-
-// A remote host without kind-aws's Pod Identity gets no ServiceAccount
-// sync and no associations; a local one is an error.
-func TestHostWithoutPodIdentity(t *testing.T) {
-	m := newPITest(t, false)
-	m.ka.noPI = true
-	pr := &progress{}
-	opts := map[string]string{"context": "dev", "services": "kind-aws.yml", "project-directory": "."}
-	if _, err := m.p.Provision(t.Context(), provisionRequest(m, opts), pr); err != nil {
-		t.Fatal(err)
-	}
-	if m.vc.sync || len(m.ka.created) != 0 {
-		t.Errorf("remote without Pod Identity: sync %v, created %q", m.vc.sync, m.ka.created)
-	}
-	if !slices.ContainsFunc(pr.steps, func(s string) bool { return strings.Contains(s, "no kind-aws Pod Identity") }) {
-		t.Errorf("steps %q do not say why", pr.steps)
-	}
-	m.teardown(t)
-
-	l := newPITest(t, false)
-	l.ka.noPI = true
-	if _, err := l.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err == nil ||
-		!errors.Is(err, kindaws.ErrNoPodIdentity) {
-		t.Fatalf("local without Pod Identity: %v", err)
-	}
-}
-
-// Without podIdentity: entries nothing about Pod Identity happens.
+// Without podIdentity: entries the vcluster syncs no ServiceAccounts.
 func TestNoAssociationsNoSync(t *testing.T) {
 	m := newModeTest(t, true)
 	if _, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err != nil {
 		t.Fatal(err)
 	}
-	if m.vc.sync || slices.ContainsFunc(m.ka.calls, func(c string) bool { return strings.HasPrefix(c, "pod-identity") }) {
-		t.Errorf("sync %v, kind-aws calls %q", m.vc.sync, m.ka.calls)
+	if m.vc.sync {
+		t.Error("a vcluster syncing ServiceAccounts for a run with no podIdentity:")
 	}
 	m.teardown(t)
 }

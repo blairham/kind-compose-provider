@@ -29,8 +29,9 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 - `pkg/prometheus/`: the pinned Prometheus manifest, labeled for the provider that applies it.
 - `internal/addons/`: applies the pinned Prometheus (`pkg/prometheus`) and metrics-server manifests, and
   the Prometheus relay a vcluster reaches its host's Prometheus through, server-side.
-- `internal/kindaws/`: the kind-aws CLI (`create`, `kubeconfig`, `services install`/`uninstall`,
-  `pod-identity create`/`delete`/`list`).
+- `internal/kindaws/`: the kind-aws CLI (`create`, `kubeconfig`, `pod-identity list`/`delete`), and what
+  a run's kind-aws target needs (`target.go`: the pin's `requires`, the lock beside the runs'
+  kind-compose.yml files, the run's kind-aws.yml adopting its vcluster, and the dev override).
   Never kind-aws's code. Unless the `kind-aws` option names a binary, it runs the release `pin/`
   pins through `kind-compose plugin exec kind-aws` (`kindaws.Pinned`, in
   `$XDG_STATE_HOME/kind-compose-provider/kind-aws`), and a mode run records the kind-compose binary so
@@ -116,19 +117,24 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   Attach in a mode is refused: a run's vcluster lives only while its run does.
 - **kind-compose is pointed at the vcluster, not told about it.** The run gets its own
   `runs/<run id>.kind-compose.yml` with a single `context:` target, and the project's compose files
-  (found as kind-compose finds them) are passed with `-f`.
+  (found as kind-compose finds them) are passed with `-f`. With `services`, that target is
+  `provider: kind-aws` instead (`requires` and `runs/kind-compose.lock` from `pin/`), whose
+  `runs/<run id>.kind-aws.yml` is the services file with the vcluster as its `context:` and `vcluster:`
+  (blairham/kind-aws#97), and each `podIdentity:` entry's namespace set to the run's. So `up` installs
+  the stand-ins before the project, and `down` removes them. The `kind-aws` option becomes a kind-compose
+  dev override (`runs/<run id>.dev.yml`, `KIND_COMPOSE_DEV_OVERRIDES`), for Teardown's `down` too.
 - **The stand-ins' endpoints come from the instance, not re-derived.** The services config gives
   ports, TLS and credentials; the instance's state ConfigMap (`kind-aws-services`) maps each AWS name
   to its Service, and its `kind-aws-ca` Secret holds the CA. MSK's brokers are handed over at their AWS
   names with `kafka.broker_map` (chaos-lab after v0.4.0).
 - **Pod Identity mirrors EKS** (`internal/provider/podidentity.go`): the services file's `podIdentity:` entries are
-  the run's associations, each a ServiceAccount in the run's namespace. On a host with kind-aws's Pod Identity
-  (checked with `kind-aws pod-identity list`; a local host must have it) the vcluster syncs ServiceAccounts to the
-  host, the provider creates each ServiceAccount in the vcluster, waits for its host copy
-  (`vcluster.HostName`, vcluster 0.38.1's naming, measured), and associates that with `kind-aws pod-identity create
-  -f`, before `up`. The record's `podIdentity` is set before the vcluster, and Teardown deletes every runtime
-  association of the run's host namespace. kind-aws's webhook knows nothing of vclusters. The host's `kind-aws/s3`
-  is copied into the vcluster so `AWS_ENDPOINT_URL_S3` resolves.
+  the run's associations, each a ServiceAccount in the run's namespace. The vcluster syncs ServiceAccounts to
+  the host, and kind-aws, through the run's kind-aws target and its `vcluster:`, does the rest: the
+  ServiceAccounts, the associations on the host for their copies (`vcluster.HostName`, vcluster 0.38.1's naming),
+  the run's own S3 and STS for those pods, and the stand-ins accepting their sessions. A host without kind-aws's
+  Pod Identity (EKS, a plain cluster) gets static keys only, kind-aws's decision. The record's `podIdentity` is set
+  before the vcluster, and Teardown deletes any runtime association `down` left for the run's host namespace
+  (`pod-identity list`/`delete`). kind-aws's webhook knows nothing of vclusters.
 - **Mode Teardown**: `kind-compose down` inside the vcluster when it can be reached (its images and
   kind-compose's state are on this machine), then the context in the user's kubeconfig, then the vcluster
   and its host namespace (Helm uninstall without waiting, then the namespace's deletion, waited for, which
