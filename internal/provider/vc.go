@@ -153,15 +153,24 @@ func (p *Provider) provisionMode(
 	if relay != nil {
 		fromHost = relay.fromHost
 	}
+	var as []services.Association
+	staticKeys := false
 	if m.Services {
-		as, err := services.Associations(o.services)
-		if err != nil {
+		var err error
+		if as, err = services.Associations(o.services); err != nil {
 			return "", err
+		}
+		if len(as) > 0 {
+			// A host without kind-aws's Pod Identity gets static keys instead.
+			_, lerr := p.kindAWS(m.KindAWS, m.KindCompose).PodIdentityList(ctx, m.Host, m.Name)
+			if staticKeys = errors.Is(lerr, kindaws.ErrNoPodIdentity); !staticKeys && lerr != nil {
+				return "", lerr
+			}
 		}
 		// Recorded before the vcluster: the vcluster then syncs ServiceAccounts
 		// to its host, where kind-aws associates them, and Teardown deletes
 		// the run's associations whatever stage Provision stopped at.
-		if m.PodIdentity = len(as) > 0; m.PodIdentity {
+		if m.PodIdentity = len(as) > 0 && !staticKeys; m.PodIdentity {
 			if err := p.saveRecord(runID, *rec); err != nil {
 				return "", err
 			}
@@ -180,7 +189,22 @@ func (p *Provider) provisionMode(
 		}); err != nil {
 			return "", err
 		}
-		pr.Step(fmt.Sprintf("kind-aws target: the services into vcluster %s, its Pod Identity on %s", m.Name, m.Host.Context))
+		if staticKeys {
+			if err := p.staticKeys(ctx, runID, rec, o, as); err != nil {
+				return "", err
+			}
+			pr.Step(
+				fmt.Sprintf(
+					"kind-aws target: the services into vcluster %s, with static keys (%s has no kind-aws Pod Identity)",
+					m.Name,
+					m.Host.Context,
+				),
+			)
+		} else {
+			pr.Step(
+				fmt.Sprintf("kind-aws target: the services into vcluster %s, its Pod Identity on %s", m.Name, m.Host.Context),
+			)
+		}
 	}
 	if o.chaosMesh {
 		// The daemon only on nodes holding the run's pods, which markRun

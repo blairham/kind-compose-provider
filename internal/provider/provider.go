@@ -43,6 +43,7 @@ type KindCompose interface {
 	Up(ctx context.Context, p kc.Project, line func(string)) error
 	Down(ctx context.Context, p kc.Project, line func(string)) error
 	Describe(ctx context.Context, p kc.Project) (*kc.Description, error)
+	Config(ctx context.Context, p kc.Project) ([]byte, error)
 }
 
 // Provider implements chaos-lab's provider.Provider.
@@ -200,6 +201,7 @@ func (p *Provider) Provision(
 		if prom, err = p.provisionMode(ctx, req.GetRunId(), &rec, o, pr); err != nil {
 			return nil, err
 		}
+		proj = rec.Project // with a static keys override, layered last
 	}
 	run, err := p.kcFor(o.bin, req.GetRunId(), rec.Mode)
 	if err != nil {

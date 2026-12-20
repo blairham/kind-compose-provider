@@ -132,7 +132,12 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   the host, and kind-aws, through the run's kind-aws target and its `vcluster:`, does the rest: the
   ServiceAccounts, the associations on the host for their copies (`vcluster.HostName`, vcluster 0.38.1's naming),
   the run's own S3 and STS for those pods, and the stand-ins accepting their sessions. A host without kind-aws's
-  Pod Identity (EKS, a plain cluster) gets static keys only, kind-aws's decision. The record's `podIdentity` is set
+  Pod Identity (EKS, a plain cluster: `pod-identity list` answers `ErrNoPodIdentity`) gets kind-aws's static keys
+  in the run's `kind-aws-iam` Secret instead, and no ServiceAccount sync. The project cannot name them (the key
+  names carry the run's namespace, and the same `up` makes them), so `internal/provider/statickeys.go` reads the
+  project's model with `kind-compose config` and layers `runs/<run id>.static-keys.yaml` last: each service
+  running as an entry's ServiceAccount gets its keys by `x-kind-compose.secretEnv` (kind-compose v0.9.0), keeping
+  the rest of its `x-kind-compose`, and the run's STS, S3 and region where it sets none. The record's `podIdentity` is set
   before the vcluster, and Teardown deletes any runtime association `down` left for the run's host namespace
   (`pod-identity list`/`delete`). kind-aws's webhook knows nothing of vclusters.
 - **Mode Teardown**: `kind-compose down` inside the vcluster when it can be reached (its images and

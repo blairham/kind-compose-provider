@@ -37,6 +37,8 @@ type fakeKC struct {
 	// onUp, when set, is what up does in the cluster (a mode test: kind-aws's
 	// target installing the instance).
 	onUp func(kc.Project) error
+	// model is what config prints.
+	model string
 }
 
 func (f *fakeKC) Up(_ context.Context, p kc.Project, line func(string)) error {
@@ -53,6 +55,11 @@ func (f *fakeKC) Up(_ context.Context, p kc.Project, line func(string)) error {
 func (f *fakeKC) Down(_ context.Context, p kc.Project, _ func(string)) error {
 	f.calls, f.projs = append(f.calls, "down"), append(f.projs, p)
 	return nil
+}
+
+func (f *fakeKC) Config(_ context.Context, p kc.Project) ([]byte, error) {
+	f.calls, f.projs = append(f.calls, "config"), append(f.projs, p)
+	return []byte(f.model), nil
 }
 
 func (f *fakeKC) Describe(_ context.Context, p kc.Project) (*kc.Description, error) {

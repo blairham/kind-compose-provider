@@ -195,3 +195,20 @@ func (l *lastLines) add(s string) {
 }
 
 func (l *lastLines) String() string { return strings.Join(l.lines, "\n") }
+
+// Config is `kind-compose config`: the project's compose model, resolved as
+// docker compose resolves it, as YAML.
+func (c CLI) Config(ctx context.Context, p Project) ([]byte, error) {
+	var out, errb bytes.Buffer
+	cmd := exec.CommandContext(
+		ctx,
+		c.Bin,
+		append(p.args(), "config")...,
+	) //nolint:gosec // the configured kind-compose binary
+	c.env(cmd)
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("kind-compose config: %w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	return out.Bytes(), nil
+}
