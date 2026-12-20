@@ -482,3 +482,33 @@ func TestComposeFiles(t *testing.T) {
 }
 
 func kcProject(dir string) kc.Project { return kc.Project{Dir: dir} }
+
+// A prometheus-endpoint with a named port relays the host Service's number
+// for that name; a name the Service does not have fails, naming it.
+func TestRemoteModeRelaysANamedPort(t *testing.T) {
+	m := newModeTest(t, false)
+	if _, err := m.vc.host.CoreV1().Services("obs").Create(t.Context(), &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "prom-server", Namespace: "obs"},
+		Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{
+			{Name: "metrics", Port: 8080}, {Name: "web", Port: 9090},
+		}},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	host := &modeRecord{Host: kindaws.Cluster{Context: "dev"}}
+	relay, err := m.p.hostPrometheus(t.Context(), host, options{promEndpoint: "obs/prom-server:web"}, &progress{})
+	if err != nil || relay == nil || relay.port != "9090" ||
+		relay.fromHost["obs/prom-server"] != "monitoring/prometheus-host" {
+		t.Fatalf("relay = %+v, %v; want port 9090 from obs/prom-server", relay, err)
+	}
+	_, err = m.p.hostPrometheus(t.Context(), host, options{promEndpoint: "obs/prom-server:grpc"}, &progress{})
+	if err == nil || !strings.Contains(err.Error(), "no port named grpc") {
+		t.Errorf("an unknown port name: %v", err)
+	}
+	if _, err := m.provision(
+		map[string]string{"context": "dev", "prometheus-endpoint": "obs/prom-server:web"},
+	); err != nil {
+		t.Fatalf("a run with a named port: %v", err)
+	}
+	m.teardown(t)
+}

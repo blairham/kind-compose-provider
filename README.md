@@ -166,7 +166,7 @@ Not run on EKS yet: `NetworkPartitionRecovery`, `DeclaredEnvironmentRecovery` an
 | `chaos-mesh` | `false` to skip installing Chaos Mesh on kind (default `true`) |
 | `chaos-mesh-version` | the chart version (default 2.8.10) |
 | `prometheus` | `false` to skip installing Prometheus on kind (default `true`) |
-| `prometheus-endpoint` | a Prometheus to read instead, `<namespace>/<service>:<port>` or a URL; nothing is installed |
+| `prometheus-endpoint` | a Prometheus to read instead, `<namespace>/<service>:<port>` (the Service port by number or name; in a mode the provider looks a name up on the host and relays its number) or a URL; nothing is installed |
 | `metrics-server` | `true` to install metrics-server on kind, for `kubectl top` (default `false`) |
 | `ready-path.<service>`, `http-port.<service>` | what chaos-lab's HTTP primitives use |
 | `cluster` | local mode: the kind-aws cluster that hosts each run's vcluster, created when missing |
