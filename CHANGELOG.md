@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/blairham/kind-compose-provider/compare/v0.9.0...v0.10.0) (2026-12-20)
+
+
+### Added
+
+* a run on a host without Pod Identity hands its pods kind-aws's static keys ([#57](https://github.com/blairham/kind-compose-provider/issues/57)) ([8b35aa4](https://github.com/blairham/kind-compose-provider/commit/8b35aa4c67273c6b58b8ef246d0ba398f0672b2f))
+* a run's services and Pod Identity go through kind-compose's kind-aws target ([#56](https://github.com/blairham/kind-compose-provider/issues/56)) ([74cf145](https://github.com/blairham/kind-compose-provider/commit/74cf145fc18b65318952f5af0ba1ee0882284507))
+* run kind-aws 0.10.0 ([#53](https://github.com/blairham/kind-compose-provider/issues/53)) ([6bb2443](https://github.com/blairham/kind-compose-provider/commit/6bb24431488cbf1284acd0a9482aa14083189b0d))
+
+
+### Fixed
+
+* a mode's prometheus-endpoint takes a named port ([#58](https://github.com/blairham/kind-compose-provider/issues/58)) ([fc041e9](https://github.com/blairham/kind-compose-provider/commit/fc041e98af82ab8a1a11abfd607c7c73f7b6d910))
+
 ## [0.9.0](https://github.com/blairham/kind-compose-provider/compare/v0.8.0...v0.9.0) (2026-12-19)
 
 
