@@ -84,8 +84,15 @@ kind-aws after v0.4.0):
    could not be reached) the provider deletes any still made for the run's host namespace
    (`kind-aws pod-identity list -namespace <run id>`, then `delete`).
 
-On a remote host without kind-aws's Pod Identity (EKS itself, or a plain cluster), the entries only give the
-services instance's static keys, as before; associating through the EKS API is not done yet.
+On a host without kind-aws's Pod Identity (EKS itself, or a plain cluster), kind-aws gives each entry static keys
+instead, in the run's `kind-aws-iam` Secret, and the provider hands them to the project: when the services file has
+`s3:` or an RDS instance with IAM authentication, it reads the project's model (`kind-compose config`) and layers
+`runs/<run id>.static-keys.yaml` over it last. Each service running as an entry's ServiceAccount gets the entry's
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from that Secret (kind-compose's `x-kind-compose.secretEnv`, so
+kind-compose v0.9.0 or later), and `AWS_ENDPOINT_URL_STS`, `AWS_ENDPOINT_URL_S3` (with `s3:`) and `AWS_REGION`, each only
+where the service does not set it. Its S3 grants and RDS IAM logins then work as with Pod Identity, as the IAM user
+`<run id>.<serviceAccount>`. The vcluster syncs no ServiceAccounts there. Associating through the EKS API is not done
+yet (#27).
 
 Teardown runs `kind-compose down` inside the vcluster (so its built images and kind-compose's state on
 this machine go), deletes the vcluster and its host namespace, and removes its context from your

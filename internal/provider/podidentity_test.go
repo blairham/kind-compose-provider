@@ -71,7 +71,9 @@ func TestPodIdentityGoesThroughTheKindAWSTarget(t *testing.T) {
 	if !m.vc.sync || m.vc.fromHost["kind-aws/s3"] != "" {
 		t.Errorf("vcluster: sync %v, from host %v; want a sync and no host S3", m.vc.sync, m.vc.fromHost)
 	}
-	if slices.ContainsFunc(m.ka.calls, func(c string) bool { return strings.HasPrefix(c, "pod-identity") }) {
+	if slices.ContainsFunc(m.ka.calls, func(c string) bool {
+		return strings.HasPrefix(c, "pod-identity") && !strings.HasPrefix(c, "pod-identity list")
+	}) {
 		t.Errorf("the provider called kind-aws's Pod Identity itself: %q", m.ka.calls)
 	}
 	runs := filepath.Join(m.p.StateDir, "runs")
@@ -145,6 +147,93 @@ func TestNoAssociationsNoSync(t *testing.T) {
 	}
 	if m.vc.sync {
 		t.Error("a vcluster syncing ServiceAccounts for a run with no podIdentity:")
+	}
+	m.teardown(t)
+}
+
+// On a host without kind-aws's Pod Identity, the run syncs no ServiceAccounts
+// and its project gets a last compose override: each service running as an
+// entry's ServiceAccount takes the entry's static keys from kind-aws-iam,
+// keeping its own x-kind-compose, with the run's STS and S3 and its region.
+func TestAHostWithoutPodIdentityGetsStaticKeys(t *testing.T) {
+	m := newModeTest(t, true)
+	yml := piServicesYAML + "s3:\n  buckets: [b]\nregion: eu-west-1\n"
+	if err := os.WriteFile(filepath.Join(m.work, "kind-aws.yml"), []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.ka.noPI = true
+	m.f.model = `services:
+  app:
+    image: x
+    environment: {AWS_REGION: us-west-2}
+    x-kind-compose:
+      serviceAccount: data-sync
+      tolerations: [{key: k, operator: Exists}]
+  other: {image: y}
+`
+	if _, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.vc.sync {
+		t.Error("a vcluster syncing ServiceAccounts to a host without Pod Identity")
+	}
+	up := m.f.projs[len(m.f.projs)-1]
+	override := filepath.Join(m.p.StateDir, "runs", "chaos-abc"+staticKeysSuffix)
+	if len(up.Files) == 0 || up.Files[len(up.Files)-1] != override {
+		t.Fatalf("up's files %q do not end with the override", up.Files)
+	}
+	b, err := os.ReadFile(override)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Services map[string]struct {
+			Environment map[string]string `json:"environment"`
+			Ext         struct {
+				SecretEnv      map[string]map[string]string `json:"secretEnv"`
+				ServiceAccount string                       `json:"serviceAccount"`
+				Tolerations    []any                        `json:"tolerations"`
+			} `json:"x-kind-compose"`
+		} `json:"services"`
+	}
+	if err := yaml.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	app, ok := got.Services["app"]
+	if _, other := got.Services["other"]; !ok || other || app.Ext.ServiceAccount != "data-sync" ||
+		len(app.Ext.Tolerations) != 1 {
+		t.Fatalf("override:\n%s", b)
+	}
+	for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} {
+		if ref := app.Ext.SecretEnv[k]; ref["secret"] != "kind-aws-iam" || ref["key"] != "chaos-abc.data-sync."+k {
+			t.Errorf("secretEnv %s = %v", k, ref)
+		}
+	}
+	want := map[string]string{
+		"AWS_ENDPOINT_URL_STS": "http://sts.chaos-abc.svc.cluster.local",
+		"AWS_ENDPOINT_URL_S3":  "http://s3.chaos-abc.svc.cluster.local:8333",
+	}
+	if len(app.Environment) != len(want) || app.Environment["AWS_ENDPOINT_URL_STS"] != want["AWS_ENDPOINT_URL_STS"] ||
+		app.Environment["AWS_ENDPOINT_URL_S3"] != want["AWS_ENDPOINT_URL_S3"] {
+		t.Errorf("environment = %v, want %v (the service's own AWS_REGION kept)", app.Environment, want)
+	}
+	m.teardown(t)
+	if _, err := os.Stat(override); err == nil {
+		t.Error("the override outlived the run")
+	}
+}
+
+// Keys are made only with s3: or an RDS instance with IAM authentication:
+// without either there is nothing to hand over, and no override.
+func TestNoKeysNoOverride(t *testing.T) {
+	m := newPITest(t)
+	m.ka.noPI = true
+	m.f.model = "services:\n  app:\n    image: x\n    x-kind-compose: {serviceAccount: data-sync}\n"
+	if _, err := m.provision(map[string]string{"cluster": "lab-aws", "services": "kind-aws.yml"}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(m.f.calls, "config") {
+		t.Errorf("kind-compose config ran with no keys to give: %q", m.f.calls)
 	}
 	m.teardown(t)
 }
