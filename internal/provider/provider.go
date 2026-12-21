@@ -331,7 +331,11 @@ func (p *Provider) renderRig(runID string, spec *chaos.RigSpec, base string, o *
 		if _, set := o.httpPort[name]; !set && c.HTTPPort != 0 {
 			o.httpPort[name] = c.HTTPPort
 		}
+		if c.TLS {
+			o.httpTLS[name] = true
+		}
 	}
+	o.kafkaBrokers = proj.KafkaBrokers()
 	path, err := p.composePath(runID)
 	if err != nil {
 		return "", err
@@ -505,12 +509,19 @@ func descriptor(d *kc.Description, o options, prometheus string) *sdk.Environmen
 	if prometheus != "" {
 		env.Endpoints = map[string]string{chaos.EndpointPrometheus: prometheus}
 	}
+	if bootstrap := rigKafka(d.Namespace, o.kafkaBrokers); bootstrap != "" {
+		if env.Endpoints == nil {
+			env.Endpoints = map[string]string{}
+		}
+		env.Endpoints["kafka"] = bootstrap
+	}
 	for _, s := range d.Services {
 		c := &sdk.Component{
 			Selector:  s.MatchLabels,
 			Container: s.Container,
 			ReadyPath: o.readyPath[s.Name],
 			HttpPort:  o.httpPort[s.Name],
+			HttpTls:   o.httpTLS[s.Name],
 		}
 		if s.Controller != nil {
 			c.WorkloadKind, c.WorkloadName = s.Controller.Kind, s.Controller.Name
@@ -548,4 +559,20 @@ func unknownServices(d *kc.Description, o options) []string {
 	}
 	sort.Strings(bad)
 	return bad
+}
+
+// rigKafkaPort is the port a rig's brokers are bootstrapped at. The rig names
+// no Kafka port, so it is Kafka's own default, which the image a scenario
+// declares listens on unless it is told otherwise.
+const rigKafkaPort = 9092
+
+// rigKafka is the kafka endpoint for a rig's brokers: each one's Service in the
+// project's namespace, which chaos-lab reaches by port-forward. A kafka
+// endpoint the run's services hand over replaces it (withEndpoints).
+func rigKafka(namespace string, brokers []string) string {
+	addrs := make([]string, len(brokers))
+	for i, b := range brokers {
+		addrs[i] = fmt.Sprintf("%s/%s:%d", namespace, b, rigKafkaPort)
+	}
+	return strings.Join(addrs, ",")
 }
