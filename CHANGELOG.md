@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/blairham/kind-compose-provider/compare/v0.10.0...v0.11.0) (2026-12-21)
+
+
+### Added
+
+* carry the rig's tls and kafka_broker knobs into the descriptor ([#61](https://github.com/blairham/kind-compose-provider/issues/61)) ([afa5068](https://github.com/blairham/kind-compose-provider/commit/afa5068e74a9a3a1398317cd59d3ff761314d73d))
+* **services:** describe ElastiCache cluster mode and MSK IAM ([#62](https://github.com/blairham/kind-compose-provider/issues/62)) ([085654d](https://github.com/blairham/kind-compose-provider/commit/085654d6288823af4dab8f968abe1a5f1b36d060))
+
 ## [0.10.0](https://github.com/blairham/kind-compose-provider/compare/v0.9.0...v0.10.0) (2026-12-20)
 
 
