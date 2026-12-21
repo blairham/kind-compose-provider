@@ -21,7 +21,9 @@ package services
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,6 +43,13 @@ const (
 	// CASecret is the instance's own CA, from a namespaced cert-manager
 	// Issuer.
 	CASecret = "kind-aws-ca"
+	// IAMKeysSecret holds the static keys kind-aws gives each podIdentity entry
+	// on a host without its Pod Identity: <namespace>.<serviceAccount>.AWS_ACCESS_KEY_ID
+	// and .AWS_SECRET_ACCESS_KEY.
+	IAMKeysSecret = "kind-aws-iam"
+	// clusterConfigLabel is the first label of a configuration endpoint, which
+	// its nodes' endpoints share the rest of.
+	clusterConfigLabel = "clustercfg"
 )
 
 // MSK's client ports, as kind-aws opens them.
@@ -48,6 +57,7 @@ const (
 	mskPlaintext = 9092
 	mskTLS       = 9094
 	mskSCRAM     = 9096
+	mskIAM       = 9098
 )
 
 // Config is the part of a kind-aws.yml the endpoints depend on. Field names
@@ -59,6 +69,8 @@ type Config struct {
 	// they are parts of a kind-aws cluster, not of its services layer.
 	S3          any   `json:"s3,omitempty"`
 	PodIdentity []any `json:"podIdentity,omitempty"`
+	// Region is the one MSK IAM signs in; kind-aws's default when empty.
+	Region string `json:"region,omitempty"`
 }
 
 // NotInstalled names the sections of c that `kind-aws services install`
@@ -76,7 +88,11 @@ func (c *Config) NotInstalled() []string {
 
 // ElastiCache is one replication group.
 type ElastiCache struct {
-	PrimaryEndpoint          string `json:"primaryEndpoint"`
+	PrimaryEndpoint string `json:"primaryEndpoint"`
+	// ClusterMode "enabled" is a sharded group, reached at its
+	// ConfigurationEndpoint.
+	ClusterMode              string `json:"clusterMode,omitempty"`
+	ConfigurationEndpoint    string `json:"configurationEndpoint,omitempty"`
 	AuthToken                string `json:"authToken,omitempty"`
 	Port                     int32  `json:"port,omitempty"`
 	TransitEncryptionEnabled bool   `json:"transitEncryptionEnabled,omitempty"`
@@ -87,6 +103,7 @@ type MSK struct {
 	ClientAuthentication *struct {
 		Sasl *struct {
 			Scram bool `json:"scram,omitempty"`
+			IAM   bool `json:"iam,omitempty"`
 		} `json:"sasl,omitempty"`
 		Unauthenticated bool `json:"unauthenticated,omitempty"`
 	} `json:"clientAuthentication,omitempty"`
@@ -136,7 +153,10 @@ func ReadConfig(path string) (*Config, error) {
 // Instance is what an installed instance says: the Service each endpoint
 // name lands on, and its CA (PEM; empty when nothing serves TLS).
 type Instance struct {
-	Services  map[string]string
+	Services map[string]string
+	// IAMKeys are the static keys of IAMKeysSecret, by key; none on a host
+	// whose Pod Identity issues sessions instead.
+	IAMKeys   map[string]string
 	CA        string
 	Namespace string
 }
@@ -147,10 +167,20 @@ func ReadInstance(ctx context.Context, cs kubernetes.Interface, ns string) (*Ins
 	if err != nil {
 		return nil, fmt.Errorf("kind-aws services state in %s: %w", ns, err)
 	}
-	in := &Instance{Namespace: ns, Services: map[string]string{}}
+	in := &Instance{Namespace: ns, Services: map[string]string{}, IAMKeys: map[string]string{}}
 	for l := range strings.SplitSeq(cm.Data[stateEndpoints], "\n") {
 		if name, svc, ok := strings.Cut(strings.TrimSpace(l), " "); ok {
 			in.Services[strings.ToLower(name)] = strings.TrimSpace(svc)
+		}
+	}
+	keys, err := cs.CoreV1().Secrets(ns).Get(ctx, IAMKeysSecret, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return nil, fmt.Errorf("kind-aws services keys in %s: %w", ns, err)
+	default:
+		for k, v := range keys.Data {
+			in.IAMKeys[k] = string(v)
 		}
 	}
 	sec, err := cs.CoreV1().Secrets(ns).Get(ctx, CASecret, metav1.GetOptions{})
@@ -193,7 +223,7 @@ func Endpoints(c *Config, in *Instance) (map[string]string, error) {
 		}
 	}
 	if len(c.MSK) > 0 {
-		if err := kafka(eps, c.MSK[0], in); err != nil {
+		if err := kafka(eps, c.MSK[0], c, in); err != nil {
 			return nil, err
 		}
 	}
@@ -204,6 +234,9 @@ func Endpoints(c *Config, in *Instance) (map[string]string, error) {
 // is checked against the primary endpoint name, which the certificate
 // carries, as an application's client checks it.
 func redis(eps map[string]string, e ElastiCache, in *Instance) error {
+	if e.ClusterMode == "enabled" {
+		return redisCluster(eps, e, in)
+	}
 	svc, err := in.service(e.PrimaryEndpoint)
 	if err != nil {
 		return err
@@ -229,7 +262,7 @@ func redis(eps map[string]string, e ElastiCache, in *Instance) error {
 // kafka.broker_map naming the Service each one lands on, so chaos-lab reaches
 // them through the cluster. The listener is the most guarded one open:
 // SASL/SCRAM, else TLS, else plaintext.
-func kafka(eps map[string]string, m MSK, in *Instance) error {
+func kafka(eps map[string]string, m MSK, c *Config, in *Instance) error {
 	if len(m.Brokers) == 0 {
 		return fmt.Errorf("MSK %s: no brokers", m.ClusterName)
 	}
@@ -263,6 +296,44 @@ func kafka(eps map[string]string, m MSK, in *Instance) error {
 		eps[k+".password"] = m.ScramSecrets[0].Password
 		eps[k+".sasl_mechanism"] = "SCRAM-SHA-512"
 	}
+	if port == mskIAM {
+		return mskIAMKeys(eps, m, c, in)
+	}
+	return nil
+}
+
+// mskIAMKeys sets AWS_MSK_IAM with the static keys of the first podIdentity
+// entry that grants msk, as a pod running as it signs. Only a host without
+// kind-aws's Pod Identity has static keys: with it, every pod's credentials are
+// a session its agent issues, which nothing outside the pod holds.
+func mskIAMKeys(eps map[string]string, m MSK, c *Config, in *Instance) error {
+	var prefix string
+	for _, raw := range c.PodIdentity {
+		a, _ := raw.(map[string]any) //nolint:errcheck // not a map: not an entry
+		if _, grants := a["msk"]; grants {
+			sa, _ := a["serviceAccount"].(string) //nolint:errcheck // checked below
+			prefix = in.Namespace + "." + sa + "."
+			break
+		}
+	}
+	if prefix == "" {
+		return fmt.Errorf("MSK %s uses IAM, and no podIdentity entry grants msk", m.ClusterName)
+	}
+	id, secret := in.IAMKeys[prefix+"AWS_ACCESS_KEY_ID"], in.IAMKeys[prefix+"AWS_SECRET_ACCESS_KEY"]
+	if id == "" || secret == "" {
+		return fmt.Errorf("MSK %s uses IAM, and %s/%s holds no keys for %s (a host with kind-aws's "+
+			"Pod Identity issues sessions instead)", m.ClusterName, in.Namespace, IAMKeysSecret,
+			strings.TrimSuffix(prefix, "."))
+	}
+	region := c.Region
+	if region == "" {
+		region = "us-east-1"
+	}
+	k := chaos.EndpointKafka
+	eps[k+".sasl_mechanism"] = "AWS_MSK_IAM"
+	eps[k+".aws_access_key_id"] = id
+	eps[k+".aws_secret_access_key"] = secret
+	eps[k+".aws_region"] = region
 	return nil
 }
 
@@ -275,9 +346,59 @@ func mskListener(m MSK) (port int, scram, tls bool) {
 	switch {
 	case a != nil && a.Sasl != nil && a.Sasl.Scram:
 		return mskSCRAM, true, true
+	case a != nil && a.Sasl != nil && a.Sasl.IAM:
+		// After SCRAM, so a cluster offering both is driven as before.
+		return mskIAM, false, true
 	case broker != "PLAINTEXT" && unauthenticated:
 		return mskTLS, false, true
 	default:
 		return mskPlaintext, false, false
 	}
+}
+
+// redisCluster is a group with cluster mode enabled, bootstrapped at its
+// configuration endpoint's own name, as a client in AWS bootstraps. The nodes
+// answer CLUSTER SLOTS with their AWS names (with transit encryption) or pod
+// addresses (without), so redis.node_map names the Service, or the node's pod
+// behind the headless one, that each name lands on: the configuration
+// endpoint's, and every node's the instance lists under its domain. TLS is
+// checked against each name dialed, which the certificate carries, so no
+// tls_server_name is set.
+func redisCluster(eps map[string]string, e ElastiCache, in *Instance) error {
+	cfg := e.ConfigurationEndpoint
+	if cfg == "" {
+		return fmt.Errorf("ElastiCache %s: cluster mode with no configurationEndpoint", e.PrimaryEndpoint)
+	}
+	svc, err := in.service(cfg)
+	if err != nil {
+		return err
+	}
+	routes := []string{cfg + "=" + in.Namespace + "/" + svc}
+	domain := "." + strings.TrimPrefix(strings.ToLower(cfg), clusterConfigLabel+".")
+	nodes := 0
+	for _, name := range slices.Sorted(maps.Keys(in.Services)) {
+		if strings.HasSuffix(name, domain) && !strings.EqualFold(name, cfg) {
+			routes = append(routes, name+"="+in.Namespace+"/"+in.Services[name])
+			nodes++
+		}
+	}
+	if nodes == 0 {
+		return fmt.Errorf("kind-aws services in %s list no nodes of %s", in.Namespace, cfg)
+	}
+	r := chaos.EndpointRedis
+	eps[r] = fmt.Sprintf("%s:%d", cfg, e.Port)
+	eps[r+".cluster"] = "true"
+	eps[r+".node_map"] = strings.Join(routes, ",")
+	if e.TransitEncryptionEnabled {
+		ca, err := in.ca("ElastiCache " + cfg)
+		if err != nil {
+			return err
+		}
+		eps[r+".tls"] = "true"
+		eps[r+".tls_ca"] = ca
+	}
+	if e.AuthToken != "" {
+		eps[r+".password"] = e.AuthToken
+	}
+	return nil
 }

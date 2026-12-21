@@ -129,7 +129,11 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 - **The stand-ins' endpoints come from the instance, not re-derived.** The services config gives
   ports, TLS and credentials; the instance's state ConfigMap (`kind-aws-services`) maps each AWS name
   to its Service, and its `kind-aws-ca` Secret holds the CA. MSK's brokers are handed over at their AWS
-  names with `kafka.broker_map` (chaos-lab after v0.4.0).
+  names with `kafka.broker_map` (chaos-lab after v0.4.0). A cluster-mode ElastiCache group's nodes are the
+  state's names under its configuration endpoint's domain (`clustercfg.` dropped), each mapped by
+  `redis.node_map` to the pod kind-aws recorded, so no node naming is re-derived here. MSK IAM signs with
+  the `kind-aws-iam` keys of the first `podIdentity` entry granting `msk`; SCRAM still wins when both are
+  on, as it did before IAM was read.
 - **Pod Identity mirrors EKS** (`internal/provider/podidentity.go`): the services file's `podIdentity:` entries are
   the run's associations, each a ServiceAccount in the run's namespace. The vcluster syncs ServiceAccounts to
   the host, and kind-aws, through the run's kind-aws target and its `vcluster:`, does the rest: the
