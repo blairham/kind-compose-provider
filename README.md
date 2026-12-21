@@ -64,8 +64,14 @@ context never changes). Then, inside the vcluster:
 The descriptor names the vcluster's context, and, with `services`, chaos-lab's `redis` and `kafka`
 endpoints: the first ElastiCache replication group (TLS checked against its primary endpoint name, with
 the stand-ins' CA, and its AUTH token) and the first MSK cluster at its real broker names, on its most
-guarded open listener (SASL/SCRAM with the first `scramSecrets` user, else TLS, else plaintext), with
-`kafka.broker_map` naming the Service behind each broker. That setting needs chaos-lab after v0.4.0.
+guarded open listener (SASL/SCRAM with the first `scramSecrets` user, else IAM, else TLS, else
+plaintext), with `kafka.broker_map` naming the Service behind each broker. That setting needs chaos-lab
+after v0.4.0. A group with `clusterMode: enabled` is handed over at its configuration endpoint's name
+with `redis.cluster` and a `redis.node_map` naming the pod behind each node, from the instance's state
+(chaos-lab v0.11.0). An MSK cluster with `sasl: {iam: true}` is driven on 9098 with `AWS_MSK_IAM`,
+signing with the static keys of the first `podIdentity` entry that grants `msk` (chaos-lab v0.11.0); a
+host with kind-aws's own Pod Identity has no static keys, only per-pod sessions, so there that run
+is refused.
 
 **EKS Pod Identity.** The `services` file's `podIdentity:` entries are the run's Pod Identity associations
 (kind-aws.yml's shape: `serviceAccount`, `roleArn`, and grants such as `s3: {read: [...]}` or `rds: {connect:
