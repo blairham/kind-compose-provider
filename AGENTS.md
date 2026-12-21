@@ -83,7 +83,10 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
   options still choose the target. The `RigSpec` is rendered by chaos-lab's `sdk/go/rig` into
   `runs/<run id>.compose.yaml` beside the run record (0600: environment overrides can be secrets),
   passed to kind-compose with `-f`, and removed with the record at Teardown. Its `http_port` and
-  `ready_path` reach the descriptor unless the options set them.
+  `ready_path` reach the descriptor unless the options set them. Its `tls` knob is the
+  component's `http_tls`, and `Project.KafkaBrokers` becomes `endpoints["kafka"]`
+  (`<namespace>/<broker>:9092`, the rig naming no Kafka port), which a kafka endpoint from the run's
+  services replaces (`withEndpoints` runs after `descriptor`).
 - **Modes put every run in its own vcluster.** `cluster=` (local: a kind-aws cluster, created with
   `kind-aws create` and a provider-owned config when it does not answer) or `context=` (remote: an
   existing cluster, never created) only chooses the **host**. On it the provider installs a vcluster

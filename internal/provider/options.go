@@ -40,8 +40,12 @@ const (
 
 // options are a run's parsed provider options.
 type options struct {
-	readyPath    map[string]string
-	httpPort     map[string]int32
+	readyPath map[string]string
+	httpPort  map[string]int32
+	// httpTLS and kafkaBrokers come from a rig: the components whose HTTP
+	// port serves TLS, and the brokers the kafka endpoint bootstraps at.
+	httpTLS      map[string]bool
+	kafkaBrokers []string
 	projectDir   string
 	config       string
 	target       string
@@ -74,6 +78,7 @@ func parseOptions(opts map[string]string, base string) (options, error) {
 		prometheus: true,
 		readyPath:  map[string]string{},
 		httpPort:   map[string]int32{},
+		httpTLS:    map[string]bool{},
 	}
 	abs := func(p string) string {
 		if p == "" || filepath.IsAbs(p) {

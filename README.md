@@ -194,7 +194,11 @@ A scenario's own environment files take precedence over `config` and `file`, and
 environment the scenario declares (its `RigSpec`), which the provider renders into a compose file for
 the run with chaos-lab's `sdk/go/rig`. The options still choose the target. Rendering a declared environment needs
 chaos-lab v0.1.0 or later and kind-compose v0.3.2 or later, which accepts `-f` from a directory with
-no compose file of its own.
+no compose file of its own. A component with the `tls` knob is asked over https, and the components
+marked `kafka_broker` (`kafka` is one by default) become the `kafka` endpoint, each at its Service on
+port 9092, unless the run's services hand over a `kafka` endpoint of their own. The
+`readiness_http_path` knob needs kind-compose v0.12.0 or later; an older one refuses the rendered
+file rather than ignoring the probe.
 
 ## Install
 
