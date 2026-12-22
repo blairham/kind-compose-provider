@@ -13,7 +13,7 @@ answers with an `EnvironmentDescriptor`. Module `github.com/blairham/kind-compos
 | | |
 | --- | --- |
 | `make build` | `build/kind-compose-provider` |
-| `make install` | `go install` it, where chaos-lab finds it on PATH |
+| `make install` | `go install` it, for `chaos-lab dev link` (chaos-lab never looks on PATH) |
 | `make test` | `go test -race ./...` (no cluster) |
 | `make e2e` | nothing-to-nothing twice on real kind clusters (docker, kind, a few minutes) |
 | `make docs` | regenerate `docs/cli.md` |

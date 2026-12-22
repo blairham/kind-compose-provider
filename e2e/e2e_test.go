@@ -164,13 +164,15 @@ func TestNothingToNothing(t *testing.T) {
 	kindCompose := need(t, "E2E_KIND_COMPOSE")
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "bin")
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "kind-compose-provider"), "../cmd/kind-compose-provider").
+	// chaos-lab runs the build under test by its path: it never looks on PATH,
+	// and a bare name would be fetched from the plugin registry instead.
+	provider := filepath.Join(bin, "kind-compose-provider")
+	if out, err := exec.Command("go", "build", "-o", provider, "../cmd/kind-compose-provider").
 		CombinedOutput(); err != nil {
 		t.Fatalf("build provider: %v\n%s", err, out)
 	}
 	stateDir, kcDir := filepath.Join(tmp, "state"), filepath.Join(tmp, "kind-compose")
 	env := append(os.Environ(),
-		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"KUBECONFIG="+filepath.Join(tmp, "kubeconfig"),
 		"KIND_COMPOSE_STATE_DIR="+kcDir,
 		"XDG_STATE_HOME="+stateDir,
@@ -194,7 +196,7 @@ func TestNothingToNothing(t *testing.T) {
 			var got [runs][]string
 			for i := range runs {
 				args := append([]string{
-					"run", "-s", sc.name, "--set", "component=api", "-provider", "kind-compose", "-no-history",
+					"run", "-s", sc.name, "--set", "component=api", "-provider", provider, "-no-history",
 					"-provider-opt", "project-directory=examples/environments/kind-compose-basic",
 					"-provider-opt", "kind-compose=" + kindCompose,
 				}, slices.Concat(target, sc.args)...)
